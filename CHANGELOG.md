@@ -14,6 +14,13 @@ All notable changes to this project are documented here. This project follows
   the actions make before they act, taken before any scroll: a ref under a sticky header on a scrolled
   page is marked too, and `click` still scrolls it clear and clicks it. (#113)
 
+### Fixed
+
+- **`select` with no matching option fails with `ref 'eN' has no option "x"` on a slow page too.** When
+  the last try started with less time left than a try takes, the wait for the select to be ready
+  ran out first, and the command failed with the plain `'select' timed out` instead. Now the last try
+  is skipped when it cannot finish, and the timeout counts from the moment `select` starts. (#317)
+
 ## [0.15.1] — 2026-11-23
 
 ### Fixed

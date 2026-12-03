@@ -934,26 +934,34 @@ export function wrapView(
           }
         }),
       ),
-    select: (selector, value, doc, timeoutMs = CLICK_TIMEOUT_MS) =>
-      guard(
+    select: (selector, value, doc, timeoutMs = CLICK_TIMEOUT_MS) => {
+      // Counted from the call: the daemon's timer started then too.
+      const end = clock.now() + timeoutMs;
+      return guard(
         nav
           .act(async () => {
-            const end = clock.now() + timeoutMs;
             for (;;) {
+              const start = clock.now();
               const target = await untilActionable("select", selector, end - clock.now(), doc, false);
               if (isGone(target)) return target;
               const answer = await evaluate(selectScript(selector, value, doc));
               if (answer !== false) return isGone(answer) ? answer : answer === true;
+              const round = clock.now() - start;
               await nav.sleep(Math.min(CLICK_POLL_MS, Math.max(0, end - clock.now())));
-              // Thrown, not returned: act's wait for a navigation would outlast the budget's timer.
-              if (clock.now() >= end) throw NO_OPTION;
+              // A round with less time left than the last one took would end as "not actionable" (#317).
+              if (clock.now() + round >= end) {
+                await nav.sleep(Math.max(0, end - clock.now()));
+                // Thrown, not returned: act's wait for a navigation would outlast the budget's timer.
+                throw NO_OPTION;
+              }
             }
           })
           .catch((err: unknown) => {
             if (err === NO_OPTION) return false;
             throw err;
           }),
-      ),
+      );
+    },
     setChecked: (selector, checked, doc, timeoutMs = CLICK_TIMEOUT_MS) =>
       guard(
         nav.act(async () => {
