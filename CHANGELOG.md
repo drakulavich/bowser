@@ -5,6 +5,15 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **`snapshot` marks a ref another element covers with `[covered]`.** Under a full-page layer, such
+  as an Akamai challenge iframe over a login form, the snapshot looked the same as the uncovered page,
+  so an agent kept acting on controls it could not reach. Now each in-view ref whose centre is under
+  another element prints `[covered]`; the layer itself and the page around it do not. It is the test
+  the actions make before they act, taken before any scroll: a ref under a sticky header on a scrolled
+  page is marked too, and `click` still scrolls it clear and clicks it. (#113)
+
 ## [0.15.1] — 2026-11-23
 
 ### Fixed

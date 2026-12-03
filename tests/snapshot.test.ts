@@ -213,11 +213,12 @@ describe("snapshot key", () => {
       level: 2,
       pressed: "mixed",
       selected: true,
+      covered: true,
       ref: "e1",
       cursor: true,
     });
     expect(treeOf(await snapshot(page([all])))).toBe(
-      '- checkbox "X" [checked=mixed] [disabled] [expanded] [active] [level=2] [pressed=mixed] [selected] [ref=e1] [cursor=pointer]',
+      '- checkbox "X" [checked=mixed] [disabled] [expanded] [active] [level=2] [pressed=mixed] [selected] [covered] [ref=e1] [cursor=pointer]',
     );
   });
 
