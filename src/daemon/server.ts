@@ -556,7 +556,7 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
         ? { ...req, args: [...Array.from({ length: at }, (_, i) => req.args?.[i]), Math.max(0, deadline - clock.now())] }
         : req,
     );
-    await sync();
+    await sync(deadline);
     return res;
   }
 
@@ -589,12 +589,26 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
   }
 
   /** Install the shim if the page lacks it, and take its log. */
-  async function sync(): Promise<void> {
+  async function sync(deadline = Infinity): Promise<void> {
+    const read = browser.evaluate(dialogSyncScript(!shimmed)).then(fromPage);
+    const late = Symbol();
+    let timer: unknown;
     try {
-      take(fromPage(await browser.evaluate(dialogSyncScript(!shimmed))));
+      const log =
+        deadline === Infinity
+          ? await read
+          : await Promise.race([read, new Promise<symbol>((r) => (timer = clock.setTimeout(() => r(late), Math.max(0, deadline - clock.now()))))]);
+      if (log === late) {
+        // Past the deadline (#323): its dialogs go with the next reply, and shimmed stays, as a navigation may come first.
+        read.then(take, () => {});
+        return;
+      }
+      take(log);
       shimmed = true;
     } catch {
       // A page that cannot evaluate right now opened no dialog we can read.
+    } finally {
+      clock.clearTimeout(timer);
     }
   }
 
