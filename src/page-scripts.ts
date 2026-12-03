@@ -480,10 +480,12 @@ export const SNAPSHOT_SCRIPT = String.raw`(() => {
   // top means the centre fell in a gap of el's own boxes, such as a wrapped link.
   function coveredNow(el) {
     const r = el.getBoundingClientRect();
+    // display:contents has no box of its own: its 0×0 rect would test the top-left corner.
+    if (!(r.width > 0 && r.height > 0)) return false;
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
     const top = document.elementFromPoint(x, y);
-    return !!top && !el.contains(top) && !top.contains(el) && ![...(el.labels || [])].some((l) => l.contains(top));
+    return !!top && !el.contains(top) && !top.contains(el) && !Array.prototype.some.call(el.labels || [], (l) => l.contains(top));
   }
   const refs = [];
   function assignRef(n, el) {

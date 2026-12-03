@@ -95,6 +95,16 @@ const IFRAME = `<!doctype html><title>iframe</title>
 <button>Continue</button>
 <iframe srcdoc="<p>Processing your request</p>" style="position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #fff"></iframe>`;
 
+/** #113: a form whose `labels` property the page's own field shadows, under a backdrop. */
+const CLOBBERED = `<!doctype html><title>clobbered</title>
+<form><input name="labels" aria-label="Labels field"><button>Send</button></form>
+<div style="position: fixed; inset: 0; background: rgba(0, 0, 0, 0.3); z-index: 10"></div>`;
+
+/** #113: a display:contents group, whose own box is 0×0 at the top-left corner, under a fixed corner badge. */
+const CONTENTS = `<!doctype html><title>contents</title>
+<div style="position: fixed; top: 0; left: 0; width: 40px; height: 40px; background: #c00">!</div>
+<div role="group" aria-label="Tools" style="display: contents"><button style="margin: 200px">Tool</button></div>`;
+
 /** A styled switch: its label's decoration sits on the checkbox's centre. */
 const SWITCH = `<!doctype html><title>switch</title>
 <label style="position: relative; display: inline-block; width: 60px; height: 30px">
@@ -144,9 +154,17 @@ runOrSkip("e2e: a ref under another element (#112)", () => {
       port: 0,
       fetch: (req) =>
         new Response(
-          { "/backdrop": BACKDROP, "/controls": CONTROLS, "/switch": SWITCH, "/swap": SWAP, "/smooth": SMOOTH, "/late": LATE, "/iframe": IFRAME }[
-            new URL(req.url).pathname
-          ] ?? HITTABLE,
+          {
+            "/backdrop": BACKDROP,
+            "/controls": CONTROLS,
+            "/switch": SWITCH,
+            "/swap": SWAP,
+            "/smooth": SMOOTH,
+            "/late": LATE,
+            "/iframe": IFRAME,
+            "/clobbered": CLOBBERED,
+            "/contents": CONTENTS,
+          }[new URL(req.url).pathname] ?? HITTABLE,
           {
             headers: { "content-type": "text/html; charset=utf-8" },
           },
@@ -290,8 +308,14 @@ runOrSkip("e2e: a ref under another element (#112)", () => {
     expect(lines.find((l) => l.includes("- iframe"))).not.toContain("[covered]");
   }, 30_000);
 
+  test("snapshot of a covered form whose labels property a field shadows still works (#113)", async () => {
+    await cmdOpen(ctx, `${base}/clobbered`);
+    const lines = (await cmdSnapshot(ctx)).split("\n").map((l) => l.trim());
+    expect(lines).toContain(`- button "Send" [covered] [ref=${await refNamed("Send")}]`);
+  }, 30_000);
+
   test("snapshot marks nothing on a page whose refs are hit at themselves, a descendant, their label, the parent between a wrapped link's lines, or through a pointer-events:none layer (#113)", async () => {
-    for (const path of ["hittable", "switch", "smooth"]) {
+    for (const path of ["hittable", "switch", "smooth", "contents"]) {
       await cmdOpen(ctx, `${base}/${path}`);
       expect(await cmdSnapshot(ctx)).not.toContain("[covered]");
     }
