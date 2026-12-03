@@ -838,10 +838,12 @@ export function wrapView(
       const end = clock.now() + timeoutMs;
       let previous: ClickSample | undefined;
       let expected: unknown = doc;
+      let answered = false;
       while (clock.now() < end) {
         const answer = await nav.ask(poll, end - clock.now());
         const sample: unknown = typeof answer === "string" ? JSON.parse(answer) : undefined;
         if (Array.isArray(sample) && typeof sample[1] === "number") {
+          answered = true;
           if (previous === undefined && doc === undefined) expected = sample[0];
           if (previous === undefined && sample[0] !== expected) return GONE;
           const step = clickStep(previous, sample as ClickSample, expected, pointer);
@@ -852,7 +854,7 @@ export function wrapView(
         }
         await nav.sleep(Math.min(CLICK_POLL_MS, Math.max(0, end - clock.now())));
       }
-      throw new Error(`timeout waiting for '${selector}' to be actionable`);
+      throw Object.assign(new Error(`timeout waiting for '${selector}' to be actionable`), { unanswered: !answered });
     });
 
   return {
@@ -940,20 +942,23 @@ export function wrapView(
       return guard(
         nav
           .act(async () => {
+            let tried = false;
             for (;;) {
-              const start = clock.now();
-              const target = await untilActionable("select", selector, end - clock.now(), doc, false);
+              let target: { x: number; y: number } | Gone;
+              try {
+                target = await untilActionable("select", selector, end - clock.now(), doc, false);
+              } catch (err) {
+                // No poll answered before the end, and the select was ready on the last try: the option is what is missing (#317).
+                if (tried && (err as { unanswered?: boolean }).unanswered) throw NO_OPTION;
+                throw err;
+              }
               if (isGone(target)) return target;
               const answer = await evaluate(selectScript(selector, value, doc));
               if (answer !== false) return isGone(answer) ? answer : answer === true;
-              const round = clock.now() - start;
+              tried = true;
               await nav.sleep(Math.min(CLICK_POLL_MS, Math.max(0, end - clock.now())));
-              // A round with less time left than the last one took would end as "not actionable" (#317).
-              if (clock.now() + round >= end) {
-                await nav.sleep(Math.max(0, end - clock.now()));
-                // Thrown, not returned: act's wait for a navigation would outlast the budget's timer.
-                throw NO_OPTION;
-              }
+              // Thrown, not returned: act's wait for a navigation would outlast the budget's timer.
+              if (clock.now() >= end) throw NO_OPTION;
             }
           })
           .catch((err: unknown) => {

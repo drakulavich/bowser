@@ -18,8 +18,9 @@ All notable changes to this project are documented here. This project follows
 
 - **`select` with no matching option fails with `ref 'eN' has no option "x"` on a slow page too.** When
   the last try started with less time left than a try takes, the wait for the select to be ready
-  ran out first, and the command failed with the plain `'select' timed out` instead. Now the last try
-  is skipped when it cannot finish, and the timeout counts from the moment `select` starts. (#317)
+  ran out first, and the command failed with the plain `'select' timed out` instead. Now a try cut off
+  before the page answers counts as the option missing, once the select was ready on an earlier try,
+  and the timeout counts from the moment `select` starts. (#317)
 
 ## [0.15.1] — 2026-11-23
 
