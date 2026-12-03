@@ -16,6 +16,7 @@ export interface AriaNode {
   level?: number;
   pressed?: true | "mixed";
   selected?: true;
+  covered?: true; // another element is on top of its centre now
   ref?: string; // "eN"
   cursor?: true; // walker already applied the no-ancestor-cursor rule
   props?: { url?: string; placeholder?: string };
@@ -76,6 +77,7 @@ function key(n: AriaNode): string {
   if (n.level) k += ` [level=${n.level}]`;
   if (n.pressed) k += n.pressed === "mixed" ? " [pressed=mixed]" : " [pressed]";
   if (n.selected) k += " [selected]";
+  if (n.covered) k += " [covered]";
   if (n.ref) k += ` [ref=${n.ref}]`;
   if (n.cursor) k += " [cursor=pointer]";
   return quoteKey(k);

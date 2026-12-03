@@ -476,6 +476,15 @@ export const SNAPSHOT_SCRIPT = String.raw`(() => {
   }
 
   // ---- refs ----
+  // The actions' hit test (resolveRefScript), before any scroll. An ancestor on
+  // top means the centre fell in a gap of el's own boxes, such as a wrapped link.
+  function coveredNow(el) {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
+    const top = document.elementFromPoint(x, y);
+    return !!top && !el.contains(top) && !top.contains(el) && ![...(el.labels || [])].some((l) => l.contains(top));
+  }
   const refs = [];
   function assignRef(n, el) {
     let r = store.refs.get(el);
@@ -485,6 +494,7 @@ export const SNAPSHOT_SCRIPT = String.raw`(() => {
     }
     store.byRef.set(r.ref, new WeakRef(el));
     n.ref = r.ref;
+    if (coveredNow(el)) n.covered = true;
     const saved = { id: r.ref, role: n.role, name: n.name, tag: el.tagName.toLowerCase() };
     if (el.isContentEditable) saved.editable = true;
     refs.push(saved);

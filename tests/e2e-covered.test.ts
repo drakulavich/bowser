@@ -89,6 +89,12 @@ const CONTROLS = `<!doctype html><title>controls</title>
   }
 </script>`;
 
+/** #113: a form under a full-page iframe, as a challenge page puts it. */
+const IFRAME = `<!doctype html><title>iframe</title>
+<input aria-label="Email">
+<button>Continue</button>
+<iframe srcdoc="<p>Processing your request</p>" style="position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #fff"></iframe>`;
+
 /** A styled switch: its label's decoration sits on the checkbox's centre. */
 const SWITCH = `<!doctype html><title>switch</title>
 <label style="position: relative; display: inline-block; width: 60px; height: 30px">
@@ -137,8 +143,9 @@ runOrSkip("e2e: a ref under another element (#112)", () => {
       port: 0,
       fetch: (req) =>
         new Response(
-          { "/backdrop": BACKDROP, "/controls": CONTROLS, "/switch": SWITCH, "/swap": SWAP, "/smooth": SMOOTH, "/late": LATE }[new URL(req.url).pathname] ??
-            HITTABLE,
+          { "/backdrop": BACKDROP, "/controls": CONTROLS, "/switch": SWITCH, "/swap": SWAP, "/smooth": SMOOTH, "/late": LATE, "/iframe": IFRAME }[
+            new URL(req.url).pathname
+          ] ?? HITTABLE,
           {
             headers: { "content-type": "text/html; charset=utf-8" },
           },
@@ -265,6 +272,29 @@ runOrSkip("e2e: a ref under another element (#112)", () => {
     },
     30_000,
   );
+
+  test("snapshot marks the refs a full-page layer covers, and not the layer or the page around it (#113)", async () => {
+    await cmdOpen(ctx, `${base}/backdrop`);
+    const lines = (await cmdSnapshot(ctx)).split("\n").map((l) => l.trim());
+    expect(lines).toContain(`- button "Add to cart" [covered] [ref=${await refNamed("Add to cart")}]`);
+    expect(lines).toContain(`- textbox "Search" [covered] [ref=${await refNamed("Search")}]`);
+    expect(lines.filter((l) => l.includes("[covered]"))).toHaveLength(2);
+  }, 30_000);
+
+  test("snapshot marks the refs a full-page iframe covers, and not the iframe (#113)", async () => {
+    await cmdOpen(ctx, `${base}/iframe`);
+    const lines = (await cmdSnapshot(ctx)).split("\n").map((l) => l.trim());
+    expect(lines).toContain(`- textbox "Email" [covered] [ref=${await refNamed("Email")}]`);
+    expect(lines).toContain(`- button "Continue" [covered] [ref=${await refNamed("Continue")}]`);
+    expect(lines.find((l) => l.includes("- iframe"))).not.toContain("[covered]");
+  }, 30_000);
+
+  test("snapshot marks nothing on a page whose refs are hit at themselves, a descendant, their label or through a pointer-events:none layer (#113)", async () => {
+    for (const path of ["hittable", "switch", "smooth"]) {
+      await cmdOpen(ctx, `${base}/${path}`);
+      expect(await cmdSnapshot(ctx)).not.toContain("[covered]");
+    }
+  }, 30_000);
 
   test("check and uncheck a checkbox its own label's decoration covers (#113)", async () => {
     await cmdOpen(ctx, `${base}/switch`);

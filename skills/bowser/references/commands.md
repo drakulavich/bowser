@@ -39,7 +39,7 @@ words after `--` included. A missing argument fails with the command's usage lin
 
 ## Snapshot details
 
-- State shows as `[checked]`, `[disabled]`, `[expanded]`, `[active]` (focused), `[selected]`, `[level=N]`; links carry `- /url:`, textboxes `- /placeholder:`.
+- State shows as `[checked]`, `[disabled]`, `[expanded]`, `[active]` (focused), `[selected]`, `[level=N]`, and `[covered]` when another element is on top of the ref's centre right now (a backdrop, an iframe, a cookie wall; actions scroll first, so one under a sticky header still works); links carry `- /url:`, textboxes `- /placeholder:`.
 - Any visible element can have a ref, not only controls. Refs stay the same across snapshots of one document while the element's role and name are unchanged, so gaps in the numbers are normal. A navigation or reload starts again at `e1`.
 - Password field values are never shown: a filled `<input type="password">` prints without its value, unlike `playwright-cli`.
 - `--depth=N` prints N levels below the first line: a node at the limit drops its children but keeps its inline text value and its prop lines (`/url`, `/placeholder`). `--depth=0` or no flag prints the whole tree. `--json` gives `{"snapshot": "<tree>"}` without the `### Page` header.

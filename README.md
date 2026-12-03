@@ -129,7 +129,7 @@ The command that caused the dialog reports it under `### Modal state`. In `playw
 
 ### Snapshot output
 
-`snapshot` prints the page's full accessibility tree in `playwright-cli`'s format: headings, text, state such as `[checked]` or `[active]`, `/url` and `/placeholder` props, and an `eN` ref on every visible element, not only the interactive ones. This is the todo fixture in `tests/fixtures/`:
+`snapshot` prints the page's full accessibility tree in `playwright-cli`'s format: headings, text, state such as `[checked]` or `[active]`, `[covered]` on a ref another element sits on top of (a backdrop or a challenge iframe over a form), `/url` and `/placeholder` props, and an `eN` ref on every visible element, not only the interactive ones. This is the todo fixture in `tests/fixtures/`:
 
 ````
 ### Page
