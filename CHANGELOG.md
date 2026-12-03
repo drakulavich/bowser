@@ -16,6 +16,10 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **`markdown` reads a YouTube transcript from the "In this video" panel.** YouTube moved the
+  transcript into a panel with Chapters and Transcript tabs, and `markdown` failed on such videos with
+  `the transcript of … did not load`. Now it reads either panel. The new panel shows no language, so the
+  header line has none. (#318)
 - **`select` with no matching option fails with `ref 'eN' has no option "x"` on a slow page too.** When
   the last try started with less time left than a try takes, the wait for the select to be ready
   ran out first, and the command failed with the plain `'select' timed out` instead. Now a try cut off
