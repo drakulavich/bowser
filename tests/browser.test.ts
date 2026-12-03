@@ -265,6 +265,37 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
     expect(log.filter((x) => x === "script").length).toBeGreaterThan(1);
   });
 
+  test("on a slow page, select on an option that never appears still answers false by timeoutMs, not the actionable timeout (#317)", async () => {
+    const clock = manualClock();
+    const { v } = polled(SELECT, visible, () => false);
+    const evaluate = v.evaluate;
+    // Each read takes 30 ms, as on a slow WebKit runner: the last round can start with less left than it needs.
+    v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr === SELECT ? 0 : 30));
+    const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
+    expect(await clock.settledAt(action)).toBe(1000);
+    expect(await action).toBe(false);
+  });
+
+  test("a slow first read does not cut the retries short: an option that appears later is still taken (#317)", async () => {
+    const clock = manualClock();
+    const { v } = polled(SELECT, visible, (n) => n === 1);
+    const evaluate = v.evaluate;
+    let reads = 0;
+    v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr !== SELECT && reads++ === 0 ? 600 : 0));
+    const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
+    expect(await clock.fulfilledAt(action)).toBeLessThan(1000);
+    expect(await action).toBe(true);
+  });
+
+  test("a select whose poll never answers fails with the plain timeout, not a missing option (#317)", async () => {
+    const clock = manualClock();
+    const { v } = polled(SELECT, visible, () => false);
+    v.evaluate = () => new Promise(() => {});
+    const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
+    expect(await clock.settledAt(action)).toBe(1000);
+    await expect(action).rejects.toThrow("timeout waiting for '#a' to be actionable");
+  });
+
   test("a select hidden while its option is awaited fails with the plain timeout at timeoutMs (#291)", async () => {
     const clock = manualClock();
     const { v, log } = polled(
