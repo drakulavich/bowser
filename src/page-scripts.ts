@@ -1277,12 +1277,13 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
     const player = await until(() => {
       const p = document.querySelector('#movie_player');
       const r = p && typeof p.getPlayerResponse === 'function' ? p.getPlayerResponse() : null;
-      // The player switches first; the previous video's panel stays open until the page names the new one (#320).
-      const page = location.pathname !== '/watch' || document.querySelector('ytd-watch-flexy')?.getAttribute('video-id') === video;
-      return page && r && r.videoDetails && r.videoDetails.videoId === video ? r : null;
+      return r && r.videoDetails && r.videoDetails.videoId === video ? r : null;
     });
     const tracks = (player && player.captions && player.captions.playerCaptionsTracklistRenderer && player.captions.playerCaptionsTracklistRenderer.captionTracks) || [];
     if (tracks.length) {
+      // The player switches first; the previous video's panel stays open until the page names the new one (#320).
+      const named = () => location.pathname !== '/watch' || document.querySelector('ytd-watch-flexy')?.getAttribute('video-id') === video;
+      if (!(await until(named))) return { markdown: '', source: 'transcript', failed: true };
       const segments = () => [...document.querySelectorAll('ytd-transcript-segment-renderer')];
       // YouTube keeps a hidden twin panel with the same segments: read only the expanded one.
       // The "In this video" panel (#318) has no target-id, and its segments stay under it once closed.

@@ -568,6 +568,13 @@ runOrSkip("e2e: markdown", () => {
       );
     }, 60_000);
 
+    test("a page that never names the new video: exit 2 within the budget's half, not a converted page (#320)", async () => {
+      await cmdGoto(ctx, watch("modern-nav-stuck"));
+      await withBudget("2000", async () => {
+        await expect(cmdMarkdown(json)).rejects.toThrow(`markdown: the transcript of ${watch("modern-nav-stuck")} did not load within 1000ms`);
+      });
+    }, 60_000);
+
     test('a closed "In this video" panel is opened again, not waited out (#318)', async () => {
       await cmdGoto(ctx, watch("modern-closed"));
       expect(JSON.parse(await cmdMarkdown(json)).markdown).toBe(

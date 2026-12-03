@@ -66,6 +66,7 @@
   flexy.setAttribute("video-id", video);
   // Right after an in-page navigation (measured 2026-12-03): the player already has the new video, and the
   // previous video's panel stays expanded until the page names the new video, then empties.
+  if (kase === "modern-nav-stuck") flexy.setAttribute("video-id", "previous000");
   if (kase === "modern-nav") {
     flexy.setAttribute("video-id", "previous000");
     modern.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
