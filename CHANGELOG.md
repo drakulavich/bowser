@@ -20,6 +20,10 @@ All notable changes to this project are documented here. This project follows
   second after a click to another video, the previous video's transcript panel stayed open, and
   `markdown` printed its text under the new video's title. Now it waits until the page names the new
   video. (#320)
+- **An action's answer is no longer held past its timeout by the read of the dialog log after it.** On a slow
+  page that read could queue behind one still running, so `select` with no matching option still answered
+  `'select' timed out`. Now the read waits only until the deadline; dialogs it finds later are reported
+  with the next command. (#323)
 - **`markdown` reads a YouTube transcript from the "In this video" panel.** YouTube moved the
   transcript into a panel with Chapters and Transcript tabs, and `markdown` failed on such videos with
   `the transcript of … did not load`. Now it reads either panel. The new panel shows no language, so the

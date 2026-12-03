@@ -379,6 +379,39 @@ describe("createHandler", () => {
     });
   }
 
+  test("a slow read of the dialog log after an action does not hold its answer past the deadline (#323)", async () => {
+    const clock = manualClock();
+    const b = fakeBrowser({
+      // Uses all the time it is given, as select does when its option never appears.
+      select: (_s, _v, _d, ms) => new Promise((r) => clock.setTimeout(() => r(false), ms!)),
+      // Every page read takes 120 ms, as on a slow WebKit runner.
+      evaluate: () => new Promise((r) => clock.setTimeout(() => r(undefined), 120)),
+    });
+    const res = createHandler(b, {}, clock)(req("select", ["#a", "nosuch", "d1"]), 950);
+    expect(await clock.fulfilledAt(res)).toBe(950);
+    expect(await res).toEqual({ id: 7, ok: true, result: false });
+  });
+
+  test("the dialogs a late read of the log finds go with the next reply (#323)", async () => {
+    const clock = manualClock();
+    let reads = 0;
+    const b = fakeBrowser({
+      select: (_s, _v, _d, ms) => new Promise((r) => clock.setTimeout(() => r(false), ms!)),
+      // The second read, after the select, is the slow one, and it finds an alert.
+      evaluate: () =>
+        new Promise((r) =>
+          clock.setTimeout(() => r(++reads === 2 ? JSON.stringify([{ type: "alert", message: "hi", state: "dismissed" }]) : "[]"), reads === 1 ? 120 : 0),
+        ),
+    });
+    const h = createHandler(b, {}, clock);
+    const first = h(rep("select", ["#a", "nosuch", "d1"]), 950);
+    await clock.fulfilledAt(first);
+    expect(await first).toEqual({ id: 7, ok: true, result: false });
+    const next = h(rep("click", ["#b", "d1"]), 5000);
+    await clock.fulfilledAt(next);
+    expect((await next).dialogs).toEqual([{ type: "alert", message: "hi", state: "dismissed" }]);
+  });
+
   test("a hover with no doc gets the time left at its own index, and doc stays undefined (#270)", async () => {
     const b = fakeBrowser();
     await createHandler(b)(req("hover", ["#a"]), Date.now() + 1000);
