@@ -551,6 +551,23 @@ runOrSkip("e2e: markdown", () => {
       await cmdGoto(ctx, watch("late-player"));
       expect(JSON.parse(await cmdMarkdown(json)).source).toBe("transcript");
     }, 60_000);
+
+    test('the "In this video" panel gives the transcript, without its chapters (#318)', async () => {
+      await cmdGoto(ctx, watch("modern"));
+      expect(JSON.parse(await cmdMarkdown(json))).toMatchObject({
+        source: "transcript",
+        markdown: "# Fixture video\nhttps://youtu.be/abc123def45\n\n[0:13] Hey, what's up? my name is Scott\n\n[1:02:03] bye",
+      });
+      expect(await clicks()).toEqual({ expand: 1, transcript: 1 });
+    }, 60_000);
+
+    test('a closed "In this video" panel is opened again, not waited out (#318)', async () => {
+      await cmdGoto(ctx, watch("modern-closed"));
+      expect(JSON.parse(await cmdMarkdown(json)).markdown).toBe(
+        "# Fixture video\nhttps://youtu.be/abc123def45\n\n[0:13] Hey, what's up? my name is Scott\n\n[1:02:03] bye",
+      );
+      expect(await clicks()).toEqual({ expand: 1, transcript: 1 });
+    }, 60_000);
   });
 });
 
@@ -599,10 +616,7 @@ runOrSkipNet("e2e: markdown on a claude.ai artifact", () => {
     const out = JSON.parse(await cmdMarkdown(ctx));
     expect(out.source).toBe("transcript");
     const lines = out.markdown.split("\n");
-    expect(lines.slice(0, 2)).toEqual([
-      "# How to Build an AI Code Review Agent - Daksh Gupta, Greptile",
-      "https://youtu.be/4UtrRVtUN_g · English (auto-generated)",
-    ]);
+    expect(lines.slice(0, 2)).toEqual(["# How to Build an AI Code Review Agent - Daksh Gupta, Greptile", "https://youtu.be/4UtrRVtUN_g"]);
     const paras = lines.filter((l: string) => /^\[\d+:\d\d\] /.test(l));
     expect(paras.length).toBeGreaterThanOrEqual(30);
     const starts = paras.map((l: string) =>

@@ -1,5 +1,6 @@
 <!doctype html>
-<!-- Shaped like YouTube's watch page as of 2026-10-28: only the elements `markdown` reads. -->
+<!-- Shaped like YouTube's watch page as of 2026-10-28: only the elements `markdown` reads.
+     The "In this video" panel (cases modern*) as of 2026-12-03. -->
 <title>Fixture video - YouTube</title>
 <main>
   <div id="movie_player"></div>
@@ -16,6 +17,10 @@
   </ytd-engagement-panel-section-list-renderer>
   <ytd-engagement-panel-section-list-renderer target-id="engagement-panel-searchable-transcript" visibility="ENGAGEMENT_PANEL_VISIBILITY_HIDDEN">
     <div id="twin"></div>
+  </ytd-engagement-panel-section-list-renderer>
+  <ytd-engagement-panel-section-list-renderer id="modern" visibility="ENGAGEMENT_PANEL_VISIBILITY_HIDDEN">
+    <h2 aria-label="In this video">In this video</h2>
+    <div id="modern-items"></div>
   </ytd-engagement-panel-section-list-renderer>
 </main>
 <script>
@@ -36,6 +41,25 @@
       }),
     );
   };
+  const modern = document.getElementById("modern");
+  const fillModern = (rows) => {
+    document.getElementById("modern-items").innerHTML =
+      '<macro-markers-panel-item-view-model><timeline-chapter-view-model><h3>Chapter 1: Intro</h3></timeline-chapter-view-model></macro-markers-panel-item-view-model>' +
+      rows
+        .map(([ts, said, text]) =>
+          '<macro-markers-panel-item-view-model><timeline-item-view-model><div><transcript-segment-view-model>' +
+          '<div aria-hidden="true" class="ytwTranscriptSegmentViewModelTimestamp">' + ts + '</div>' +
+          '<div class="ytwTranscriptSegmentViewModelTimestampA11yLabel">' + said + '</div>' +
+          '<span class="ytAttributedStringHost" role="text">' + text + '</span>' +
+          '</transcript-segment-view-model></div></timeline-item-view-model></macro-markers-panel-item-view-model>',
+        )
+        .join("");
+  };
+  const modernRows = [["0:13", "13 seconds", "Hey, what's up?"], ["0:20", "20 seconds", "my name is Scott"], ["1:02:03", "1 hour, 2 minutes, 3 seconds", "bye"]];
+  // A closed panel keeps its segments, hidden, for as long as the video is open.
+  // A page with the "In this video" panel has no old transcript panel.
+  if (kase.startsWith("modern")) document.querySelectorAll("[target-id=engagement-panel-searchable-transcript]").forEach((p) => p.remove());
+  if (kase === "modern-closed") fillModern(modernRows);
   const tracks = kase === "notracks" ? [] : [{ languageCode: "en", kind: "asr" }];
   const boot = () => {
     document.getElementById("movie_player").getPlayerResponse = () => ({
@@ -60,6 +84,10 @@
   document.querySelector("ytd-video-description-transcript-section-renderer button")?.addEventListener("click", () => {
     window.clicks.transcript++;
     if (kase === "never") return;
+    if (kase.startsWith("modern")) return setTimeout(() => {
+      modern.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
+      fillModern(modernRows);
+    }, 300);
     setTimeout(() => {
       panel.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
       if (kase === "rewind") return fill([["0:01", "one"], ["0:40", "two"], ["0:10", "three"]]);
