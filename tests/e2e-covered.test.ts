@@ -105,6 +105,7 @@ const SWITCH = `<!doctype html><title>switch</title>
 /** Targets whose click point is the target, a descendant, or nothing that
  *  takes pointer events: none of these may be refused. */
 const HITTABLE = `<!doctype html><title>hittable</title>
+<p style="line-height: 60px"><a href="#wrapped" style="font-size: 12px">first line<br>second line</a></p>
 <label><input type="checkbox" id="agree"> I agree</label>
 <button onclick="document.body.dataset.nested = 'yes'"><span style="display: inline-block; padding: 20px 40px">Go <b>now</b></span></button>
 <x-btn role="button" aria-label="Shadow host" style="display: inline-block" onclick="document.body.dataset.host = 'yes'"></x-btn>
@@ -289,7 +290,7 @@ runOrSkip("e2e: a ref under another element (#112)", () => {
     expect(lines.find((l) => l.includes("- iframe"))).not.toContain("[covered]");
   }, 30_000);
 
-  test("snapshot marks nothing on a page whose refs are hit at themselves, a descendant, their label or through a pointer-events:none layer (#113)", async () => {
+  test("snapshot marks nothing on a page whose refs are hit at themselves, a descendant, their label, the parent between a wrapped link's lines, or through a pointer-events:none layer (#113)", async () => {
     for (const path of ["hittable", "switch", "smooth"]) {
       await cmdOpen(ctx, `${base}/${path}`);
       expect(await cmdSnapshot(ctx)).not.toContain("[covered]");
