@@ -1277,7 +1277,9 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
     const player = await until(() => {
       const p = document.querySelector('#movie_player');
       const r = p && typeof p.getPlayerResponse === 'function' ? p.getPlayerResponse() : null;
-      return r && r.videoDetails && r.videoDetails.videoId === video ? r : null;
+      // The player switches first; the previous video's panel stays open until the page names the new one (#320).
+      const page = location.pathname !== '/watch' || document.querySelector('ytd-watch-flexy')?.getAttribute('video-id') === video;
+      return page && r && r.videoDetails && r.videoDetails.videoId === video ? r : null;
     });
     const tracks = (player && player.captions && player.captions.playerCaptionsTracklistRenderer && player.captions.playerCaptionsTracklistRenderer.captionTracks) || [];
     if (tracks.length) {
