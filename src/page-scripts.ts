@@ -1271,8 +1271,9 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
     if (tracks.length) {
       const segments = () => [...document.querySelectorAll('ytd-transcript-segment-renderer')];
       // YouTube keeps a hidden twin panel with the same segments: read only the expanded one.
+      // The "In this video" panel (#318) has no target-id, and its segments stay under it once closed.
       const shown = () => {
-        const s = [...document.querySelectorAll('ytd-engagement-panel-section-list-renderer[target-id=engagement-panel-searchable-transcript][visibility=ENGAGEMENT_PANEL_VISIBILITY_EXPANDED] ytd-transcript-segment-renderer')];
+        const s = [...document.querySelectorAll('ytd-engagement-panel-section-list-renderer[visibility=ENGAGEMENT_PANEL_VISIBILITY_EXPANDED] :is(ytd-transcript-segment-renderer, transcript-segment-view-model)')];
         return s.length ? s : null;
       };
       let got = shown();
@@ -1293,8 +1294,8 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
       const seconds = (t) => t.split(':').reduce((a, v) => a * 60 + Number(v), 0);
       const paras = [];
       for (const s of got) {
-        const ts = (s.querySelector('.segment-timestamp')?.textContent || '').trim();
-        const text = (s.querySelector('.segment-text')?.textContent || '').replace(/\s+/g, ' ').trim();
+        const ts = (s.querySelector('.segment-timestamp, .ytwTranscriptSegmentViewModelTimestamp')?.textContent || '').trim();
+        const text = (s.querySelector('.segment-text, [role=text]')?.textContent || '').replace(/\s+/g, ' ').trim();
         if (!text) continue;
         const last = paras[paras.length - 1];
         const gap = last ? seconds(ts) - last.at : -1;
