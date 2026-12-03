@@ -3,6 +3,7 @@
      The "In this video" panel (cases modern*) as of 2026-12-03. -->
 <title>Fixture video - YouTube</title>
 <main>
+  <ytd-watch-flexy></ytd-watch-flexy>
   <div id="movie_player"></div>
   <ytd-watch-metadata>
     <p>Description of the fixture video.</p>
@@ -60,6 +61,22 @@
   // A page with the "In this video" panel has no old transcript panel.
   if (kase.startsWith("modern")) document.querySelectorAll("[target-id=engagement-panel-searchable-transcript]").forEach((p) => p.remove());
   if (kase === "modern-closed") fillModern(modernRows);
+  // The page names its video once its own navigation is done, as YouTube's ytd-watch-flexy does.
+  const flexy = document.querySelector("ytd-watch-flexy");
+  flexy.setAttribute("video-id", video);
+  // Right after an in-page navigation (measured 2026-12-03): the player already has the new video, and the
+  // previous video's panel stays expanded until the page names the new video, then empties.
+  if (kase === "modern-nav-stuck") flexy.setAttribute("video-id", "previous000");
+  if (kase === "modern-nav") {
+    flexy.setAttribute("video-id", "previous000");
+    modern.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_EXPANDED");
+    fillModern([["0:01", "1 second", "PREVIOUS VIDEO"]]);
+    setTimeout(() => {
+      flexy.setAttribute("video-id", video);
+      modern.setAttribute("visibility", "ENGAGEMENT_PANEL_VISIBILITY_HIDDEN");
+    }, 500);
+    setTimeout(() => document.getElementById("modern-items").replaceChildren(), 700);
+  }
   const tracks = kase === "notracks" ? [] : [{ languageCode: "en", kind: "asr" }];
   const boot = () => {
     document.getElementById("movie_player").getPlayerResponse = () => ({

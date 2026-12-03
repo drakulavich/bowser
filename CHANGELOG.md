@@ -16,6 +16,10 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **`markdown` right after an in-page navigation on YouTube reads the new video's transcript.** For about a
+  second after a click to another video, the previous video's transcript panel stayed open, and
+  `markdown` printed its text under the new video's title. Now it waits until the page names the new
+  video. (#320)
 - **`markdown` reads a YouTube transcript from the "In this video" panel.** YouTube moved the
   transcript into a panel with Chapters and Transcript tabs, and `markdown` failed on such videos with
   `the transcript of … did not load`. Now it reads either panel. The new panel shows no language, so the

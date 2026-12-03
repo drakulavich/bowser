@@ -561,6 +561,20 @@ runOrSkip("e2e: markdown", () => {
       expect(await clicks()).toEqual({ expand: 1, transcript: 1 });
     }, 60_000);
 
+    test("right after an in-page navigation, the previous video's open panel is not read (#320)", async () => {
+      await cmdGoto(ctx, watch("modern-nav"));
+      expect(JSON.parse(await cmdMarkdown(json)).markdown).toBe(
+        "# Fixture video\nhttps://youtu.be/abc123def45\n\n[0:13] Hey, what's up? my name is Scott\n\n[1:02:03] bye",
+      );
+    }, 60_000);
+
+    test("a page that never names the new video: exit 2 within the budget's half, not a converted page (#320)", async () => {
+      await cmdGoto(ctx, watch("modern-nav-stuck"));
+      await withBudget("2000", async () => {
+        await expect(cmdMarkdown(json)).rejects.toThrow(`markdown: the transcript of ${watch("modern-nav-stuck")} did not load within 1000ms`);
+      });
+    }, 60_000);
+
     test('a closed "In this video" panel is opened again, not waited out (#318)', async () => {
       await cmdGoto(ctx, watch("modern-closed"));
       expect(JSON.parse(await cmdMarkdown(json)).markdown).toBe(
