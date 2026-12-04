@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "bun run src/cli.ts",
-    "test": "bun test --randomize",
+    "test": "bun test --randomize --parallel",
     "typecheck": "bun check --no-script",
     "lint": "bun fmt --check && biome ci && knip --include files,exports,types",
     "fmt": "bun fmt",
@@ -54,7 +54,6 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.3",
     "@types/bun": "latest",
-    "knip": "^6.38.0",
-    "typescript": "7.0.2"
+    "knip": "^6.38.0"
   }
 }
