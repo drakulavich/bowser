@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -14,6 +15,7 @@ concurrency:
 # every job runs on a macOS runner.
 jobs:
   unit:
+    if: ${{ !github.event.pull_request.draft }}
     name: unit (macOS)
     runs-on: macos-latest
     timeout-minutes: 5
@@ -40,6 +42,7 @@ jobs:
         run: bun scripts/upload-flakiness.ts unit.xml bun Laputa/bowser
 
   e2e-webkit:
+    if: ${{ !github.event.pull_request.draft }}
     name: e2e (WebKit, macOS)
     runs-on: macos-latest
     needs: unit
