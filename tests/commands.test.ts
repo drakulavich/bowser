@@ -468,7 +468,7 @@ describe("too many arguments", () => {
   test("bowser mcp extra fails with usage: and exit 1, starting no server", async () => {
     const proc = Bun.spawn({
       cmd: [process.execPath, join(import.meta.dir, "../src/cli.ts"), "mcp", "extra"],
-      env: { ...process.env, HOME: tmp },
+      env: { ...process.env, HOME: tmp, FORCE_COLOR: "0" },
       // A pipe held open: a started MCP server would wait on it forever.
       stdin: "pipe",
       stdout: "pipe",
@@ -2466,7 +2466,7 @@ describe("fill --stdin", () => {
       await inHome(() => saveState({ name: "stdin", url: "https://x", title: "X", refs: REFS, doc: "d1", updatedAt: Date.now() }));
       const p = Bun.spawn({
         cmd: [process.execPath, join(import.meta.dir, "../src/cli.ts"), "-s", "stdin", "fill", "e2", "x", "--stdin"],
-        env: { ...process.env, HOME: home },
+        env: { ...process.env, HOME: home, FORCE_COLOR: "0" },
         stdin: new TextEncoder().encode(`${SECRET}\n`),
         stdout: "pipe",
         stderr: "pipe",
