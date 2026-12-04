@@ -1020,7 +1020,7 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
     const d = await fakeDaemon(session, daemonOf(pkg.version));
     const cli = async () => {
       const proc = Bun.spawn([process.execPath, CLI, "eval", "1", "-s", session], {
-        env: { ...process.env, HOME: home },
+        env: { ...process.env, HOME: home, FORCE_COLOR: "0" },
         stdout: "pipe",
         stderr: "pipe",
       });
