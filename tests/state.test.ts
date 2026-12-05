@@ -51,6 +51,9 @@ describe("sessionDir rejects a name that is not one path segment", () => {
   test("an ordinary name still resolves under the sessions root", () => {
     expect(sessionDir("s1")).toBe(join(sessionsRoot(), "s1"));
   });
+  test("a name with an inner dot still resolves", () => {
+    expect(sessionDir("work.v2")).toBe(join(sessionsRoot(), "work.v2"));
+  });
   // F35: sessionDir only keeps the name inside the root; the length is
   // checked where a session is created, so close can still remove an old
   // directory whose name is now too long.
