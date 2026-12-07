@@ -36,7 +36,7 @@ const tokens = (r: Row) => r.inputTokens + r.cacheReadTokens + r.cacheCreationTo
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
-  return s.length === 0 ? Number.NaN : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  return s.length === 0 ? Number.NaN : s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 };
 const k = (n: number) => (Number.isNaN(n) ? "—" : `${(n / 1000).toFixed(1)}k`);
 const sec = (ms: number) => (Number.isNaN(ms) ? "—" : `${Math.round(ms / 1000)} s`);
@@ -78,7 +78,7 @@ const totals = Object.fromEntries(tools.map((t) => [t, { pass: 0, runs: 0, token
 for (const task of TASKS.map((t) => t.id).filter((id) => rows.some((r) => r.task === id))) {
   const cells = tools.map((t) => {
     const c = cell(task, t);
-    const sum = totals[t];
+    const sum = totals[t]!;
     sum.pass += c.pass;
     sum.runs += c.runs;
     for (const f of ["tokens", "bytes", "ms", "cost"] as const) if (!Number.isNaN(c[f])) sum[f] += c[f];
@@ -90,7 +90,7 @@ for (const task of TASKS.map((t) => t.id).filter((id) => rows.some((r) => r.task
 lines.push(
   `| **sum of medians** | ${tools
     .map((t) => {
-      const s = totals[t];
+      const s = totals[t]!;
       return `${s.pass}/${s.runs} | ${k(s.tokens)} | ${k(s.bytes)} B | ${sec(s.ms)} | ${usd(s.cost)}`;
     })
     .join(" | ")} |`,

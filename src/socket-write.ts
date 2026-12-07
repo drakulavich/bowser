@@ -39,7 +39,7 @@ export function socketWriteAll(socket: WritableSocket, str: string): void {
 export function flushSocket(socket: WritableSocket): void {
   const q = queueFor(socket);
   while (q.chunks.length > 0) {
-    const head = q.chunks[0];
+    const head = q.chunks[0]!;
     const n = socket.write(head.subarray(q.offset));
     if (n > 0) q.offset += n;
     if (q.offset >= head.length) {

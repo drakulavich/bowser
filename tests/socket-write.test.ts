@@ -9,7 +9,7 @@ function fakeSocket(cap: number) {
     out,
     write(data: Uint8Array): number {
       const n = Math.min(cap, data.length);
-      for (let i = 0; i < n; i++) out.push(data[i]);
+      for (let i = 0; i < n; i++) out.push(data[i]!);
       return n;
     },
   };

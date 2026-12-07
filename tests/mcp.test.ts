@@ -69,17 +69,17 @@ describe("buildTools", () => {
     expect(s.type).toBe("object");
     expect(s.required).toEqual([]);
     expect(s.properties.session).toEqual({ type: "string", description: expect.any(String) });
-    expect(s.properties.url.type).toBe("string");
-    expect(s.properties.persistent.type).toBe("boolean");
-    expect(s.properties.profile.type).toBe("string");
+    expect(s.properties.url!.type).toBe("string");
+    expect(s.properties.persistent!.type).toBe("boolean");
+    expect(s.properties.profile!.type).toBe("string");
   });
 
   test("markdown inputSchema: optional ref, filename and link-text", () => {
     const s = buildTools().find((t) => t.name === "markdown")!.inputSchema;
     expect(s.required).toEqual([]);
-    expect(s.properties.ref.type).toBe("string");
-    expect(s.properties.filename.type).toBe("string");
-    expect(s.properties["link-text"].type).toBe("boolean");
+    expect(s.properties.ref!.type).toBe("string");
+    expect(s.properties.filename!.type).toBe("string");
+    expect(s.properties["link-text"]!.type).toBe("boolean");
   });
 
   test("select inputSchema: required positionals", () => {
