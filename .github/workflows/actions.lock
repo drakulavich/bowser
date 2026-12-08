@@ -7,6 +7,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.1.0'
         - 'softprops/action-gh-release@v3.0.4'
+    '.github/workflows/scorecard.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'ossf/scorecard-action@v2.6.0'
     '.github/workflows/test.yml':
         - 'actions/checkout@v7.0.1'
         - 'drakulavich/bite-the-diff@v1.1.0'
@@ -27,6 +30,11 @@ dependencies:
         commit: 'sha1-eb80a2ef0b21424dc0bd54dd4093c68f2199894b'
         owner_id: 129260
         repo_id: 1448341469
+    'ossf/scorecard-action@v2.6.0':
+        ref: 'v2.6.0'
+        commit: 'sha1-23f22cd43608bae7a1f1fa2603d7314dee9538a5'
+        owner_id: 67707773
+        repo_id: 421101922
     'oven-sh/setup-bun@v2.2.0':
         ref: 'v2.2.0'
         commit: 'sha1-0c5077e51419868618aeaa5fe8019c62421857d6'
