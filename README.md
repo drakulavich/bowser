@@ -2,6 +2,7 @@
 
 [![test](https://github.com/drakulavich/bowser/actions/workflows/test.yml/badge.svg)](https://github.com/drakulavich/bowser/actions/workflows/test.yml)
 [![npm](https://img.shields.io/npm/v/@drakulavich/bowser-cli.svg)](https://www.npmjs.com/package/@drakulavich/bowser-cli)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/drakulavich/bowser/badge)](https://scorecard.dev/viewer/?uri=github.com/drakulavich/bowser)
 
 bowser gives your AI agent a browser on your Mac: nothing to install beyond Bun, and snapshots never show a password's value.
 
