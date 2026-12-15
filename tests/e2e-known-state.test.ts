@@ -135,7 +135,7 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
   }
 
   const HUNG = "bowser: 'eval' timed out after 3000ms (in its 'evaluate' step)";
-  const RELOAD_LATE = [HUNG, `${HUNG} (waiting for 'click', which timed out and is still running; run 'bowser close' if the session stays stuck)`];
+  const QUEUED = `${HUNG} (waiting for 'click', which timed out and is still running; run 'bowser close' if the session stays stuck)`;
   const WHERE = "location.href + ' ' + (window.before ?? 'reloaded')";
 
   test("ET-09: after a click to a server that never answers, the next eval sees the reloaded page, says the session is stuck, or ends at its budget", async () => {
@@ -154,7 +154,7 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
       if (next.code === 0) expect(next.out).toBe(`${base}/ reloaded`);
       else {
         expect(next.code).toBe(2);
-        expect([stuck("click"), ...RELOAD_LATE]).toContain(next.err);
+        expect([stuck("click"), HUNG, QUEUED]).toContain(next.err);
         if (next.err !== stuck("click")) expect(await ok(s, ["eval", WHERE], budget)).toBe(`${base}/ reloaded`);
       }
 
@@ -170,14 +170,16 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
     const link = refOf(await ok(s, ["snapshot"], budget), "link", "Never");
     const reload = Promise.withResolvers<void>();
     heldReload = reload.promise;
-    const click = await run(s, ["click", link], budget);
-    expect(click).toMatchObject({ code: 2, err: expect.stringContaining(`'click' timed out after ${budget}ms`) });
+    try {
+      const click = await run(s, ["click", link], budget);
+      expect(click).toMatchObject({ code: 2, err: expect.stringContaining(`'click' timed out after ${budget}ms`) });
 
-    const early = await run(s, ["eval", WHERE], budget);
-    reload.resolve();
-    expect(early.code).toBe(2);
-    expect(RELOAD_LATE).toContain(early.err);
-    expect(early.ms).toBeLessThan(budget + 500);
+      const early = await run(s, ["eval", WHERE], budget);
+      expect([early.code, early.err]).toEqual([2, QUEUED]);
+      expect(early.ms).toBeLessThan(budget + 500);
+    } finally {
+      reload.resolve();
+    }
 
     expect(await ok(s, ["eval", WHERE], budget)).toBe(`${base}/late-reload reloaded`);
     await closesFast(s);
