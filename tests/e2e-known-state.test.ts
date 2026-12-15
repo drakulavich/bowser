@@ -46,7 +46,7 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
 
-  let lateReloadVisits = 0;
+  let heldReload: Promise<void> | undefined;
 
   beforeAll(async () => {
     origHome = process.env.HOME;
@@ -62,7 +62,7 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
           return html("<title>Slow</title><h1>Arrived</h1>");
         }
         if (path === "/late-reload") {
-          if (lateReloadVisits++ > 0) await Bun.sleep(1500);
+          await heldReload;
           return html('<title>Late</title><a href="/never">Never</a>');
         }
         if (path === "/busy") {
@@ -155,6 +155,7 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
       else {
         expect(next.code).toBe(2);
         expect([stuck("click"), ...RELOAD_LATE]).toContain(next.err);
+        if (next.err !== stuck("click")) expect(await ok(s, ["eval", WHERE], budget)).toBe(`${base}/ reloaded`);
       }
 
       await closesFast(s);
@@ -167,10 +168,13 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
     await ok(s, ["open", `${base}/late-reload`], budget);
     await ok(s, ["eval", "window.before = 'pre-reload'"], budget);
     const link = refOf(await ok(s, ["snapshot"], budget), "link", "Never");
+    const reload = Promise.withResolvers<void>();
+    heldReload = reload.promise;
     const click = await run(s, ["click", link], budget);
     expect(click).toMatchObject({ code: 2, err: expect.stringContaining(`'click' timed out after ${budget}ms`) });
 
     const early = await run(s, ["eval", WHERE], budget);
+    reload.resolve();
     expect(early.code).toBe(2);
     expect(RELOAD_LATE).toContain(early.err);
     expect(early.ms).toBeLessThan(budget + 500);
