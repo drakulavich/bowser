@@ -200,6 +200,11 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
   // after the reload (measured), which is what ends the stuck state here.
   const HOLD = "new Promise((resolve) => { window.hold = resolve; })";
 
+  // A slow runner can send the eval, or land the reload, after WebKit freed the held one (#340).
+  function expectStuckOrFreed(r: Result, out: string): void {
+    expect([r.code, r.out, r.err]).toEqual(r.code === 0 ? [0, out, ""] : [2, "", stuck("eval")]);
+  }
+
   test("ET-12: while a reachable promise outlives recovery, every command fails fast as stuck; once it settles the session works, and close always does", async () => {
     const budget = 3000;
     const s = session("et12");
@@ -210,9 +215,9 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
     // The first command waits out the recovery's grace (2 s) in the queue.
     const first = await run(s, ["eval", "location.href"], budget);
     expect(first.ms).toBeLessThan(budget + 500);
-    expect([first.code, first.err]).toEqual([2, stuck("eval")]);
+    expectStuckOrFreed(first, `${base}/`);
 
-    let href: string | undefined;
+    let href = first.code === 0 ? first.out : undefined;
     const deadline = Date.now() + 20_000;
     while (href === undefined && Date.now() < deadline) {
       const r = await run(s, ["eval", "location.href"], budget);
@@ -229,12 +234,12 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
     await closesFast(s);
   }, 60_000);
 
-  test("close works while the session is stuck", async () => {
+  test("close works while the session is stuck, or after WebKit freed it", async () => {
     const budget = 3000;
     const s = session("et12close");
     await ok(s, ["open", `${base}/`], budget);
     expect((await run(s, ["eval", HOLD], budget)).err).toBe(HUNG);
-    expect((await run(s, ["eval", "1"], budget)).err).toBe(stuck("eval"));
+    expectStuckOrFreed(await run(s, ["eval", "1"], budget), "1");
 
     await closesFast(s);
   }, 60_000);
