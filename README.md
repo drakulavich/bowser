@@ -294,6 +294,10 @@ There are 38 end-to-end test files, `tests/e2e.test.ts` and `tests/e2e-*.test.ts
 - `tests/e2e-compat.test.ts` — diffs bowser against `playwright-cli` on the todo flow, asserting bowser's refs are a subset of playwright-cli's tree; skips without playwright-cli's WebKit installed.
 - `tests/e2e-search.test.ts` — live web: search GitHub for OpenClaw, find the repo link, type into the search box and press Enter.
 
+This repository records AI agent sessions with the [Entire CLI](https://entire.io).
+Transcripts are stored in a private repository, not in this one.
+Without the `entire` command installed, the hooks only print a notice and change nothing.
+
 ## Roadmap
 
 - [x] Persistent session daemon over Unix socket
