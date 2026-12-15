@@ -296,7 +296,7 @@ There are 38 end-to-end test files, `tests/e2e.test.ts` and `tests/e2e-*.test.ts
 
 This repository records AI agent sessions with the [Entire CLI](https://entire.io).
 Transcripts are stored in a private repository, not in this one.
-Without the `entire` command installed, the hooks only print a notice and change nothing.
+Without the `entire` command installed, the hooks do nothing; session start prints a notice.
 
 ## Roadmap
 
