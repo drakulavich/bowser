@@ -46,6 +46,8 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
 
+  let lateReloadVisits = 0;
+
   beforeAll(async () => {
     origHome = process.env.HOME;
     tmp = await mkdtemp(join(tmpdir(), "bowser-known-state-"));
@@ -58,6 +60,10 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
         if (path === "/slow") {
           await Bun.sleep(3000);
           return html("<title>Slow</title><h1>Arrived</h1>");
+        }
+        if (path === "/late-reload") {
+          if (lateReloadVisits++ > 0) await Bun.sleep(1500);
+          return html('<title>Late</title><a href="/never">Never</a>');
         }
         if (path === "/busy") {
           // Each of fill's steps (the focus click, then setting the value) costs 2 s.
@@ -128,7 +134,11 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
     expect(close.ms).toBeLessThan(2000);
   }
 
-  test("ET-09: after a click to a server that never answers, the next eval sees the reloaded page or says the session is stuck", async () => {
+  const HUNG = "bowser: 'eval' timed out after 3000ms (in its 'evaluate' step)";
+  const RELOAD_LATE = [HUNG, `${HUNG} (waiting for 'click', which timed out and is still running; run 'bowser close' if the session stays stuck)`];
+  const WHERE = "location.href + ' ' + (window.before ?? 'reloaded')";
+
+  test("ET-09: after a click to a server that never answers, the next eval sees the reloaded page, says the session is stuck, or ends at its budget", async () => {
     const budget = 3000;
     for (let i = 0; i < 5; i++) {
       const s = session(`et09-${i}`);
@@ -139,14 +149,35 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
       const click = await run(s, ["click", link], budget);
       expect(click).toMatchObject({ code: 2, err: expect.stringContaining(`'click' timed out after ${budget}ms`) });
 
-      const next = await run(s, ["eval", "location.href + ' ' + (window.before ?? 'reloaded')"], budget);
+      const next = await run(s, ["eval", WHERE], budget);
       expect(next.ms).toBeLessThan(budget + 500);
       if (next.code === 0) expect(next.out).toBe(`${base}/ reloaded`);
-      else expect([next.code, next.err]).toEqual([2, stuck("click")]);
+      else {
+        expect(next.code).toBe(2);
+        expect([stuck("click"), ...RELOAD_LATE]).toContain(next.err);
+      }
 
       await closesFast(s);
     }
   }, 120_000);
+
+  test("#329: an eval whose budget ends before the recovery reload lands times out, and the one after it sees the reloaded page", async () => {
+    const budget = 3000;
+    const s = session("late-reload");
+    await ok(s, ["open", `${base}/late-reload`], budget);
+    await ok(s, ["eval", "window.before = 'pre-reload'"], budget);
+    const link = refOf(await ok(s, ["snapshot"], budget), "link", "Never");
+    const click = await run(s, ["click", link], budget);
+    expect(click).toMatchObject({ code: 2, err: expect.stringContaining(`'click' timed out after ${budget}ms`) });
+
+    const early = await run(s, ["eval", WHERE], budget);
+    expect(early.code).toBe(2);
+    expect(RELOAD_LATE).toContain(early.err);
+    expect(early.ms).toBeLessThan(budget + 500);
+
+    expect(await ok(s, ["eval", WHERE], budget)).toBe(`${base}/late-reload reloaded`);
+    await closesFast(s);
+  }, 60_000);
 
   test("#170: a click to a server that never answers times out even when the page is busy right after it", async () => {
     const budget = 3000;
@@ -162,7 +193,6 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
   // document, and a timer there never fires. WebKit frees the evaluate ~4 s
   // after the reload (measured), which is what ends the stuck state here.
   const HOLD = "new Promise((resolve) => { window.hold = resolve; })";
-  const HUNG = "bowser: 'eval' timed out after 3000ms (in its 'evaluate' step)";
 
   test("ET-12: while a reachable promise outlives recovery, every command fails fast as stuck; once it settles the session works, and close always does", async () => {
     const budget = 3000;
