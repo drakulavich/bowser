@@ -128,8 +128,8 @@ describe("screenshot is documented as the viewport", () => {
 });
 
 // The Bun floor is engines.bun in package.json; the runtime guard reads it
-// there. The docs state it by hand, CI runs the Bun in
-// .bun-version, and a bump that missed one would go unnoticed. Every statement
+// there. The docs state it by hand, and a bump that missed one would go
+// unnoticed. CI runs the newer Bun in .bun-version. Every statement
 // must name the floor, and each file must keep at least one, so a deleted
 // statement fails too.
 describe("every statement of the Bun floor names engines.bun", () => {
@@ -144,8 +144,8 @@ describe("every statement of the Bun floor names engines.bun", () => {
     });
   }
 
-  test(".bun-version", () => {
-    expect(readFileSync(join(ROOT, ".bun-version"), "utf8").trim()).toBe(floor);
+  test(".bun-version, the version CI and development run, is not below it", () => {
+    expect(Bun.semver.satisfies(readFileSync(join(ROOT, ".bun-version"), "utf8").trim(), pkg.engines.bun)).toBe(true);
   });
 });
 

@@ -36,7 +36,7 @@ const WIDE_HELP = renderHelp([...COMMANDS, PICK]);
 describe("generated help", () => {
   test("lists every command exactly once, in registry order", () => {
     const listed = HELP.split("\n")
-      .map((l) => l.match(/^  ([a-z][a-z-]*)/)?.[1])
+      .map((l) => l.match(/^ {2}([a-z][a-z-]*)/)?.[1])
       .filter((n): n is string => Boolean(n));
     expect(listed).toEqual(COMMANDS.map((c) => c.name));
   });

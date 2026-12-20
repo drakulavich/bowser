@@ -95,7 +95,7 @@ runOrSkip("e2e: upgrade without manual restarts (#145)", () => {
 
   afterAll(async () => {
     for (const s of sessions) await killDaemons(s);
-    server?.stop(true);
+    void server?.stop(true);
     await rm(tmp, { recursive: true, force: true });
   });
 
@@ -203,7 +203,7 @@ runOrSkip("e2e: upgrade without manual restarts (#145)", () => {
     const url = gone.url.toString();
     const s = session("noreload");
     await ok(old, s, ["open", url]);
-    gone.stop(true);
+    void gone.stop(true);
     const r = await run(CLI, s, ["eval", "1"]);
     expect(r.err).toContain(`page did not reload at ${url}`);
     expect(existsSync(join(home, ".bowser", "sessions", s, LOCK))).toBe(false);
@@ -279,8 +279,8 @@ runOrSkip("e2e: upgrade without manual restarts (#145)", () => {
       }
     })();
     const send = (...msgs: object[]) => {
-      proc.stdin.write(msgs.map((m) => JSON.stringify(m) + "\n").join(""));
-      proc.stdin.flush();
+      void proc.stdin.write(msgs.map((m) => JSON.stringify(m) + "\n").join(""));
+      void proc.stdin.flush();
     };
     const answer = async (id: number) => {
       for (let t = 0; t < 600; t++) {
@@ -315,7 +315,7 @@ runOrSkip("e2e: upgrade without manual restarts (#145)", () => {
       expect(five.result.isError).toBeFalsy();
       expect(lines.join("\n")).not.toContain("differs from the installed bowser");
     } finally {
-      proc.stdin.end();
+      void proc.stdin.end();
       await Promise.race([proc.exited, Bun.sleep(10_000)]);
       proc.kill();
       await reading.catch(() => {});
@@ -356,8 +356,8 @@ runOrSkip("e2e: upgrade without manual restarts (#145)", () => {
         throw new Error(`no answer for id ${id}`);
       };
       const send = (m: object) => {
-        proc.stdin.write(JSON.stringify(m) + "\n");
-        proc.stdin.flush();
+        void proc.stdin.write(JSON.stringify(m) + "\n");
+        void proc.stdin.flush();
       };
       return {
         answer,
@@ -367,7 +367,7 @@ runOrSkip("e2e: upgrade without manual restarts (#145)", () => {
           return (await answer(id)).result.content[0].text;
         },
         stop: async () => {
-          proc.stdin.end();
+          void proc.stdin.end();
           await Promise.race([proc.exited, Bun.sleep(10_000)]);
           proc.kill();
           await reading.catch(() => {});

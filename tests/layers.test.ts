@@ -1,5 +1,5 @@
-// Layering rules biome's noRestrictedImports (biome.json) cannot express:
-// who may call what, and the one leaf biome lets import state.ts for types.
+// Layering rules no-restricted-imports (bunfig.toml) cannot express:
+// who may call what, and the one leaf it lets import state.ts for types.
 // From the maintainability spec
 // (docs/superpowers/specs/2026-09-05-maintainability-refactor-design.md, Section 1).
 

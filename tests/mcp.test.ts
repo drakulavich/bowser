@@ -195,7 +195,7 @@ describe("tools/call", () => {
 
   test("a restart's notice is the first line of the tool text, on success and on error (#145)", async () => {
     const call = (run: McpDeps["run"]) =>
-      callTool({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "snapshot", arguments: {} } }, { run, version: "9.9.9" }) as Promise<any>;
+      callTool({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "snapshot", arguments: {} } }, { run, version: "9.9.9" });
     const ok = await call(async (_, base) => {
       base?.notices?.push("session 'default' restarted");
       return "page";
@@ -455,9 +455,9 @@ describe("bowser mcp never reads its own stdin for a command", () => {
         method: "tools/call",
         params: { name: "fill", arguments: { ref: "e1", text: "--stdin" } },
       };
-      proc.stdin.write(JSON.stringify(call) + "\n");
-      proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }) + "\n");
-      proc.stdin.flush();
+      void proc.stdin.write(JSON.stringify(call) + "\n");
+      void proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }) + "\n");
+      void proc.stdin.flush();
       const reader = proc.stdout.getReader();
       const decoder = new TextDecoder();
       let buf = "";
@@ -510,8 +510,8 @@ describe("bowser mcp resolves file outputs against a writable directory", () => 
         method: "tools/call",
         params: { name: "screenshot", arguments: { session: "m37", ...args } },
       };
-      proc.stdin.write(JSON.stringify(call) + "\n");
-      proc.stdin.end();
+      void proc.stdin.write(JSON.stringify(call) + "\n");
+      void proc.stdin.end();
       const out = await new Response(proc.stdout).text();
       const res = JSON.parse(out.split("\n").find(Boolean) ?? "{}");
       return { isError: res.result?.isError, text: res.result?.content?.[0]?.text ?? JSON.stringify(res) };
@@ -823,15 +823,15 @@ describe("bowser mcp exits when its client is gone", () => {
             params: { name: "eval", arguments: { session: "gone", expression } },
           }) + "\n",
         );
-      call(1, "first");
-      call(2, "queued");
-      proc.stdin.flush();
+      void call(1, "first");
+      void call(2, "queued");
+      void proc.stdin.flush();
       const deadline = Date.now() + 5000;
       while (ran().length === 0 && Date.now() < deadline) await Bun.sleep(10);
       expect(ran()).toEqual(["first"]);
       // The client leaves: it closes its end of the server's stdout, then stdin.
       await proc.stdout.cancel();
-      proc.stdin.end();
+      void proc.stdin.end();
       const code = await Promise.race([proc.exited, Bun.sleep(5000).then(() => "still running")]);
       expect(code).toBe(0);
       // Give a queued call that was (wrongly) started time to reach the page.

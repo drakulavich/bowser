@@ -96,7 +96,7 @@ runOrSkip("e2e: one command at a time per session (#77)", () => {
       } catch {}
       await killDaemons(s);
     }
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });

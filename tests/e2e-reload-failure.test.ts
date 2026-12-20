@@ -41,7 +41,7 @@ runOrSkip("e2e: reload of a page whose server is down (#123)", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });
@@ -56,7 +56,7 @@ runOrSkip("e2e: reload of a page whose server is down (#123)", () => {
 
   test("reload fails with the connection failure, exit 2, as goto does", async () => {
     await cmdOpen(ctx, `${base}/doc`);
-    server?.stop(true);
+    void server?.stop(true);
     const reloadErr = await failure(cmdHistory(ctx, "reload"));
     const gotoErr = await failure(cmdGoto(ctx, `${base}/doc`));
     expect(reportFailure(reloadErr)).toEqual({ stderr: "bowser: Could not connect to the server.", code: 2 });
@@ -91,7 +91,7 @@ runOrSkip("e2e: go-back and go-forward to a page whose server is down (#127)", (
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });
@@ -105,7 +105,7 @@ runOrSkip("e2e: go-back and go-forward to a page whose server is down (#127)", (
   test("a back or forward that answers has moved; the one that cannot load fails with the reason", async () => {
     await cmdOpen(ctx, `${base}/p0`);
     for (let i = 1; i <= 15; i++) await cmdGoto(ctx, `${base}/p${i}`);
-    server?.stop(true);
+    void server?.stop(true);
     const backs: string[] = [];
     for (let i = 0; i < 15; i++) backs.push(await outcome(cmdHistory(ctx, "back")));
     const forward = await outcome(cmdHistory(ctx, "forward"));

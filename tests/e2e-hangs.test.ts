@@ -169,7 +169,7 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
         await cmdClose({ session, json: false });
       } catch {}
     }
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     if (origTimeout === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
     else process.env.BOWSER_OP_TIMEOUT_MS = origTimeout;
@@ -341,7 +341,7 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
     sessions.push(ctx.session);
 
     const open = await timed(() => cmdOpen(ctx, `${base}/image`));
-    expect(open).toEqual({ ms: expect.any(Number) as unknown as number });
+    expect(open).toEqual({ ms: expect.any(Number) });
     expect(open.ms).toBeLessThan(8000);
     const goto = await timed(() => cmdGoto({ ...ctx, command: "goto" }, `${base}/image`));
     expect(goto.error).toBeUndefined();

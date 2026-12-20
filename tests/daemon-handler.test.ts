@@ -362,7 +362,7 @@ describe("createHandler", () => {
 
     test(`${op}'s own wait running out answers '${op}' timed out after the budget (#270)`, async () => {
       const timedOut = async (selector: unknown) => {
-        throw new Error(`timeout waiting for '${selector}' to be actionable`);
+        throw new Error(`timeout waiting for '${String(selector)}' to be actionable`);
       };
       const replies: DaemonResponse[] = [];
       const lane = {
@@ -373,7 +373,7 @@ describe("createHandler", () => {
           replies.push(r);
         },
       };
-      dispatch({ id: 1, op, args: [...args] } as DaemonRequest, lane);
+      dispatch({ id: 1, op, args: [...args] }, lane);
       await waitFor(() => replies.length === 1);
       expect(replies).toEqual([{ id: 1, ok: false, error: `'${op}' timed out after 5000ms` }]);
     });
@@ -576,8 +576,8 @@ test("an urgent op answers while a queued op is wedged", async () => {
     },
   };
 
-  dispatch({ id: 1, op: "click", args: ["#x"] } as DaemonRequest, lane);
-  dispatch({ id: 2, op: "ping", args: [] } as DaemonRequest, lane);
+  dispatch({ id: 1, op: "click", args: ["#x"] }, lane);
+  dispatch({ id: 2, op: "ping", args: [] }, lane);
   await waitFor(() => replies.length >= 1, 3000);
 
   // ping answered; click is still stuck behind its own wedge.
@@ -601,7 +601,7 @@ test("a queued op that overruns its budget answers with a timeout error", async 
       replies.push(res);
     },
   };
-  dispatch({ id: 1, op: "click", args: ["#x"] } as DaemonRequest, lane);
+  dispatch({ id: 1, op: "click", args: ["#x"] }, lane);
   await waitFor(() => replies.length >= 1, 3000);
   expect(replies).toEqual([{ id: 1, ok: false, error: "'click' timed out after 5ms" }]);
 });
@@ -774,8 +774,8 @@ test("a non-urgent op waits its turn behind the one before it", async () => {
     },
   };
 
-  dispatch({ id: 1, op: "click", args: ["#x"] } as DaemonRequest, lane);
-  dispatch({ id: 2, op: "type", args: ["hi"] } as DaemonRequest, lane);
+  dispatch({ id: 1, op: "click", args: ["#x"] }, lane);
+  dispatch({ id: 2, op: "type", args: ["hi"] }, lane);
   // Negative check: type must not answer while click holds the lane.
   await Bun.sleep(20);
   expect(replies).toEqual([]);
@@ -1464,16 +1464,14 @@ describe("a stuck session", () => {
   });
 
   test("an op that settles during its recovery leaves no mark", async () => {
-    let lane!: ReturnType<typeof stuckLanes>["lane"];
-    let release!: () => void;
     let recovered = false;
     const s = stuckLanes(async () => {
-      release();
+      s.release();
       await Bun.sleep(5);
       recovered = true;
       return false;
     });
-    ({ lane, release } = s);
+    const { lane } = s;
     dispatch({ id: 1, op: "evaluate", args: ["1"] }, lane({}));
     await waitFor(() => recovered, 3000);
     dispatch({ id: 2, op: "evaluate", args: ["2"] }, lane({}, 1000));
@@ -2134,7 +2132,7 @@ describe("an action on a page whose navigation is still pending (ET-10)", () => 
           replies.push([Date.now() - t0, r]);
         },
       };
-      lane.serialize(() => Bun.sleep(300), "evaluate");
+      void lane.serialize(() => Bun.sleep(300), "evaluate");
       dispatch({ id: 1, op: "click", args: ["#b"], cmd: "fill", ...(budgetMs ? { budgetMs } : {}) }, lane);
       await waitFor(() => replies.length >= 1, 5000);
       expect(replies.map(([, r]) => r)).toEqual([{ id: 1, ok: false, error: stillLoading }]);

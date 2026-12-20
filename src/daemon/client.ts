@@ -9,7 +9,7 @@ import { opTimeoutMs } from "../budget.ts";
 import { withTimeout } from "../serialize.ts";
 import { isAlive, isOurDaemon } from "./pidfile.ts";
 import { lineReader } from "../socket-lines.ts";
-import { flushSocket, socketWriteAll, type WritableSocket } from "../socket-write.ts";
+import { flushSocket, socketWriteAll } from "../socket-write.ts";
 import { checkNewSessionName, ensureSessionDir, loadState, profileDir, sessionDir, statePath } from "../state.ts";
 import type { DaemonConnection, DaemonResponse, DialogReport, Op, RequestParams, ResultOf } from "./protocol.ts";
 import { UserError } from "../errors.ts";
@@ -85,7 +85,7 @@ export class DaemonClient implements DaemonConnection {
           read(data);
         },
         drain(s) {
-          flushSocket(s as unknown as WritableSocket);
+          flushSocket(s);
         },
         end() {
           self.markClosed();
@@ -131,14 +131,14 @@ export class DaemonClient implements DaemonConnection {
       this.pending.set(id, {
         resolve: (result) => {
           clearTimeout(timer);
-          resolve(result as ResultOf<O>);
+          resolve(result);
         },
         reject: (err) => {
           clearTimeout(timer);
           reject(err);
         },
       });
-      socketWriteAll(this.sock! as unknown as WritableSocket, line);
+      socketWriteAll(this.sock!, line);
     });
   }
 

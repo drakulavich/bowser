@@ -47,7 +47,7 @@ runOrSkip("e2e: wait-for (#114)", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     if (origTimeout === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
     else process.env.BOWSER_OP_TIMEOUT_MS = origTimeout;

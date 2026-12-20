@@ -73,7 +73,7 @@ runOrSkip("e2e: sessions (F28, F29)", () => {
       // Only the daemons of this file's own sessions, never a broad pattern.
       await killDaemons(s);
     }
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });

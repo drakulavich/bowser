@@ -50,7 +50,7 @@ runOrSkip("e2e: persistent profile survives close", () => {
         await cmdClose({ session, json: true });
       } catch {}
     }
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     // Holds the profiles too: HOME, and every --profile dir, are under it.
     await rm(tmp, { recursive: true, force: true });

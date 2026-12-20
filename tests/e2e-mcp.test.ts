@@ -43,8 +43,8 @@ runOrSkip("e2e: bowser mcp answers ping while a call runs", () => {
       return seen.find((s) => s.id === id)!;
     };
     const send = (msg: object) => {
-      proc.stdin.write(JSON.stringify(msg) + "\n");
-      proc.stdin.flush();
+      void proc.stdin.write(JSON.stringify(msg) + "\n");
+      void proc.stdin.flush();
     };
     const call = (id: number, name: string, args: object) => send({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
 

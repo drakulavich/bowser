@@ -150,7 +150,7 @@ runOrSkip("e2e: real browser", () => {
       expect(await cmdScreenshot({ session, json: false }, { filename: file })).not.toContain("fonts still loading");
       expect(await cmdEval({ session, json: false }, "document.fonts.status")).toBe("loaded");
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }, 30_000);
 
@@ -166,7 +166,7 @@ runOrSkip("e2e: real browser", () => {
       expect(out).toEndWith("; fonts still loading");
       expect(await Bun.file(file).exists()).toBe(true);
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }, 30_000);
 
@@ -208,7 +208,7 @@ runOrSkip("e2e: real browser", () => {
       expect(yaml).toContain("item-0");
       expect(yaml).toContain("item-499"); // the tail proves nothing was truncated
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }, 30_000);
 
@@ -259,7 +259,7 @@ runOrSkip("e2e: real browser", () => {
         expect(got).toContain(`/long?${i}-aaa`);
       }
     } finally {
-      server.stop(true);
+      void server.stop(true);
     }
   }, 120_000);
 
