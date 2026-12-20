@@ -71,7 +71,7 @@ runOrSkip("e2e: click and fill reach an element below the fold", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     if (origTimeout === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
     else process.env.BOWSER_OP_TIMEOUT_MS = origTimeout;

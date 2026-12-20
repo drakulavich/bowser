@@ -198,7 +198,7 @@ runOrSkip("e2e: snapshot matches playwright-cli's goldens ", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });

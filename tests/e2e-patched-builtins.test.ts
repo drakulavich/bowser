@@ -75,7 +75,7 @@ runOrSkip("e2e: a page with patched builtins (#76)", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     else delete process.env.HOME;
     await rm(tmp, { recursive: true, force: true });

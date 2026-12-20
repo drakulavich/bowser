@@ -52,7 +52,7 @@ runOrSkip("e2e: navigation over a slow load (#116)", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });

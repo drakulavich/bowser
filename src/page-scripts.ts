@@ -1362,7 +1362,7 @@ export function markdownScript(selector?: string, fetchMs?: number, linkText = f
 }
 
 // Compiles `body` without running it: whether the code parses that way.
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (body: string) => unknown;
+const AsyncFunction = (Object.getPrototypeOf(async function () {}) as { constructor: unknown }).constructor as new (body: string) => unknown;
 function parses(body: string): boolean {
   try {
     new AsyncFunction(body);

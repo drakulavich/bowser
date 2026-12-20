@@ -144,7 +144,7 @@ runOrSkip("e2e: actions wait for their target (#270)", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     else delete process.env.HOME;
     if (origTimeout === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;

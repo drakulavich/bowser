@@ -571,7 +571,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       // A page still navigating fails the read, before or after it lands (ET-13 in CI); a redirect only costs a second read.
       if (!Array.isArray(read) && !load.over && (landed !== seen || !sameUrl(view.url, url))) read = await ask(LANDED_PAGE, timing.graceMs);
       if (load.over || !Array.isArray(read)) return true;
-      const [href, referrer, key] = read;
+      const [href, referrer, key] = read as [string, unknown, unknown];
       if (typeof referrer !== "string" || !referrer || sameUrl(href, url)) return true;
       // A navigate() to the URL already shown replaces the entry too (measured, Bun 1.4.4).
       const kept = typeof key === "string" && key === leftKey && !sameUrl(leaving, url);

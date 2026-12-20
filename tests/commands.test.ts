@@ -32,7 +32,7 @@ import {
 import { ensureSessionDir, maxSessionNameLength, saveState, loadState, sessionDir, sessionsRoot } from "../src/state.ts";
 import { daemonPids, killDaemons, waitFor } from "./helpers/daemons.ts";
 import { longHome } from "./helpers/long-home.ts";
-import { fakeClient, type FakeHandlers } from "./helpers/fake-client.ts";
+import { fakeClient } from "./helpers/fake-client.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
 import { fillScript, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
 import { UserError } from "../src/errors.ts";
@@ -1736,7 +1736,7 @@ describe("ref commands resolve the ref in the live page first", () => {
     });
 
     test(`${name} whose action answers gone fails with the #105 message, exit 1 (#111)`, async () => {
-      const c = fakeClient({ evaluate: resolving({ [ref]: `fresh-${ref}` }), [op]: () => ({ gone: true }) } as FakeHandlers);
+      const c = fakeClient({ evaluate: resolving({ [ref]: `fresh-${ref}` }), [op]: () => ({ gone: true }) });
       const err = await run({ ...ctx(), connect: async () => c }).then(
         (out) => {
           throw new Error(`expected a failure, got ${out}`);
@@ -1988,7 +1988,7 @@ describe("screenshot fonts", () => {
   const abs = () => join(tmp, "fonts.png");
 
   test("a screenshot taken while fonts load says so", async () => {
-    const loading = () => fakeClient({ screenshot: (path) => ({ path: path!, fontsLoading: true }) });
+    const loading = () => fakeClient({ screenshot: (path) => ({ path: path, fontsLoading: true }) });
     expect(await shoot(loading())).toBe(`wrote ${abs()} (1×1); fonts still loading`);
     expect(JSON.parse(await shoot(loading(), true))).toEqual({
       ok: true,
@@ -2065,7 +2065,7 @@ describe("localstorage", () => {
     const out = await cmdLocalStorageGet({ ...ctx(), connect: async () => c }, "token");
     expect(out).toBe("abc");
     const expr = c.calls[0]![1][0] as string;
-    expect(expr).toContain(`localStorage.getItem(\"token\")`);
+    expect(expr).toContain(`localStorage.getItem("token")`);
   });
 
   test("get missing key returns empty string", async () => {
@@ -2089,7 +2089,7 @@ describe("localstorage", () => {
     const out = await cmdLocalStorageSet({ ...ctx(), connect: async () => c }, "tok", `va"l`);
     expect(out).toBe("set tok");
     const expr = c.calls[0]![1][0] as string;
-    expect(expr).toContain(`localStorage.setItem(\"tok\", \"va\\\"l\")`);
+    expect(expr).toContain(`localStorage.setItem("tok", "va\\"l")`);
   });
 
   test("set rejects missing args", async () => {
@@ -2101,7 +2101,7 @@ describe("localstorage", () => {
     const out = await cmdLocalStorageDelete({ ...ctx(), connect: async () => c }, "tok");
     expect(out).toBe("deleted tok");
     const expr = c.calls[0]![1][0] as string;
-    expect(expr).toContain(`localStorage.removeItem(\"tok\")`);
+    expect(expr).toContain(`localStorage.removeItem("tok")`);
   });
 
   test("clear sends clear evaluate", async () => {
@@ -2133,7 +2133,7 @@ describe("sessionstorage", () => {
     const out = await cmdSessionStorageGet({ ...ctx(), connect: async () => c }, "token");
     expect(out).toBe("abc");
     const expr = c.calls[0]![1][0] as string;
-    expect(expr).toContain(`sessionStorage.getItem(\"token\")`);
+    expect(expr).toContain(`sessionStorage.getItem("token")`);
   });
 
   test("set sends setItem evaluate with JSON-escaped key/value", async () => {
@@ -2141,7 +2141,7 @@ describe("sessionstorage", () => {
     const out = await cmdSessionStorageSet({ ...ctx(), connect: async () => c }, "tok", `va"l`);
     expect(out).toBe("set tok");
     const expr = c.calls[0]![1][0] as string;
-    expect(expr).toContain(`sessionStorage.setItem(\"tok\", \"va\\\"l\")`);
+    expect(expr).toContain(`sessionStorage.setItem("tok", "va\\"l")`);
   });
 
   test("delete sends removeItem evaluate", async () => {
@@ -2149,7 +2149,7 @@ describe("sessionstorage", () => {
     const out = await cmdSessionStorageDelete({ ...ctx(), connect: async () => c }, "tok");
     expect(out).toBe("deleted tok");
     const expr = c.calls[0]![1][0] as string;
-    expect(expr).toContain(`sessionStorage.removeItem(\"tok\")`);
+    expect(expr).toContain(`sessionStorage.removeItem("tok")`);
   });
 
   test("clear sends clear evaluate", async () => {

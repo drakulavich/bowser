@@ -44,7 +44,7 @@ runOrSkip("e2e: fill --stdin keeps a secret out of argv and output", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });
@@ -60,8 +60,8 @@ runOrSkip("e2e: fill --stdin keeps a secret out of argv and output", () => {
   const fillFromStdin = async (ref: string, input: string, json: boolean) => {
     const cmd = [process.execPath, join(import.meta.dir, "../src/cli.ts"), "-s", ctx.session, ...(json ? ["--json"] : []), "fill", ref, "--stdin"];
     const proc = Bun.spawn({ cmd, env: process.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-    proc.stdin.write(input);
-    proc.stdin.end();
+    void proc.stdin.write(input);
+    void proc.stdin.end();
     const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     return { argv: cmd, code, stdout, stderr };
   };

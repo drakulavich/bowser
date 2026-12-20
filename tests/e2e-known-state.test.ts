@@ -93,7 +93,7 @@ runOrSkip("e2e: a known state after a timeout (#78)", () => {
       } catch {}
       await killDaemons(s);
     }
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
   });

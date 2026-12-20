@@ -72,7 +72,7 @@ runOrSkip("e2e: a page that navigates while click waits (#267)", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     else delete process.env.HOME;
     if (origTimeout === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;

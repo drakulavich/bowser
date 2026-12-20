@@ -19,7 +19,7 @@ import { createSerializer, type Serializer } from "../serialize.ts";
 import { createGate, type Gate } from "./gate.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { lineReader } from "../socket-lines.ts";
-import { socketWriteAll, flushSocket, type WritableSocket } from "../socket-write.ts";
+import { socketWriteAll, flushSocket } from "../socket-write.ts";
 import {
   IS_URGENT,
   isGone,
@@ -258,7 +258,7 @@ export function dispatch(req: DaemonRequest, lane: Lane): void {
         running = true;
         waiting?.delete(onStuck);
         let res = await lane.handle(req, deadline);
-        if (!res.ok && WAITS[req.op] !== undefined && res.error === `timeout waiting for '${req.args?.[0]}' to be actionable`) {
+        if (!res.ok && WAITS[req.op] !== undefined && res.error === `timeout waiting for '${String(req.args?.[0])}' to be actionable`) {
           res = { ...res, error: timeoutMessage(req, budget) };
         }
         settled = true;
@@ -617,11 +617,11 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
    *  (F27): anything else the page added never reaches the reply. */
   function take(log: unknown): void {
     if (!Array.isArray(log)) return;
-    for (const d of log) {
+    for (const d of log as Partial<DialogReport>[]) {
       if (!DIALOG_TYPES.has(d?.type) || typeof d.message !== "string" || (d.state !== "accepted" && d.state !== "dismissed")) continue;
       // In the shim's key order, which --json prints.
       const report: DialogReport = {
-        type: d.type,
+        type: d.type as DialogReport["type"],
         message: d.message,
         ...(typeof d.defaultValue === "string" ? { defaultValue: d.defaultValue } : {}),
         state: d.state,
@@ -705,7 +705,7 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
             try {
               req = JSON.parse(line) as DaemonRequest;
             } catch (err) {
-              socketWriteAll(socket as unknown as WritableSocket, JSON.stringify({ id: -1, ok: false, error: "invalid JSON: " + String(err) }) + "\n");
+              socketWriteAll(socket, JSON.stringify({ id: -1, ok: false, error: "invalid JSON: " + String(err) }) + "\n");
               return;
             }
             dispatch(req, {
@@ -721,7 +721,7 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
               recover: () => browser.interrupt(),
               phase: () => browser.phase,
               reply: (res) => {
-                socketWriteAll(socket as unknown as WritableSocket, JSON.stringify(res) + "\n");
+                socketWriteAll(socket, JSON.stringify(res) + "\n");
               },
             });
           }),
@@ -732,7 +732,7 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
         for (const fn of [...socket.data.closing]) fn();
       },
       drain(socket) {
-        flushSocket(socket as unknown as WritableSocket);
+        flushSocket(socket);
       },
       error(socket, err) {
         console.error("[bowser daemon] socket error:", err.message);

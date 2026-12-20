@@ -57,7 +57,7 @@ runOrSkip("e2e: search GitHub for OpenClaw", () => {
 
     // Look for any link whose name or selector points at openclaw/openclaw.
     // Role-based matching first.
-    let target = state!.refs.find((r) => r.role === "link" && /openclaw\s*\/\s*openclaw/i.test(r.name));
+    const target = state!.refs.find((r) => r.role === "link" && /openclaw\s*\/\s*openclaw/i.test(r.name));
 
     // Fallback: pull the DOM directly and match href.
     if (!target) {

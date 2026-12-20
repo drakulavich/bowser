@@ -7,3 +7,152 @@ preload = ["./tests/helpers/preload-home.ts"]
 
 [fmt]
 printWidth = 160
+
+[lint]
+typeAware = true
+maxWarnings = 0
+
+[lint.rules]
+"import/no-cycle" = "error"
+"no-empty" = ["error", { allowEmptyCatch = true }]
+"@typescript-eslint/no-misused-promises" = ["error", { checksVoidReturn = false }]
+# A `cause` would carry the typed text that withholdingText (src/commands/interaction.ts) removes.
+"preserve-caught-error" = "off"
+"no-control-regex" = "off"
+"prefer-const" = ["error", { ignoreReadBeforeAssign = true }]
+# bun-types gives expect().rejects matchers no Promise type, yet they need the await.
+"@typescript-eslint/await-thenable" = "off"
+"@typescript-eslint/no-this-alias" = "off"
+"@typescript-eslint/prefer-promise-reject-errors" = "off"
+"@typescript-eslint/require-await" = "off"
+"@typescript-eslint/unbound-method" = "off"
+
+[[lint.overrides]]
+files = ["tests/**", "bench/**"]
+
+[lint.overrides.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-implied-eval" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+
+[[lint.overrides]]
+files = ["src/errors.ts", "src/page-scripts.ts", "src/serialize.ts", "src/socket-write.ts", "src/daemon/protocol.ts", "src/daemon/pidfile.ts"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["./**", "../**"], message = "Leaf modules import nothing from src: every other layer may depend on them, never the other way. Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = ["error", { selector = 'ImportExpression[source.value=/^\./]', message = "import() follows the layer rule above." }]
+
+[[lint.overrides]]
+files = ["src/state.ts", "src/snapshot.ts"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["./browser.ts", "./daemon/**", "./commands/**", "./cli/**", "./mcp.ts", "./cli.ts"], message = "src/state.ts and src/snapshot.ts may import only leaf modules and each other. Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = 'ImportExpression[source.value=/^\.\/(daemon\/|commands\/|cli\/|(browser|mcp|cli)\.ts$)/]', message = "import() follows the layer rule above." },
+]
+
+[[lint.overrides]]
+files = ["src/browser.ts"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["./daemon/**", "!./daemon/protocol.ts", "./commands/**", "./cli/**", "./mcp.ts", "./cli.ts"], message = "src/browser.ts may import only leaf modules (daemon/protocol.ts among them), state and snapshot: the daemon owns the browser, not the other way. Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = 'ImportExpression[source.value=/^\.\/(daemon\/(?!protocol\.ts$)|commands\/|cli\/|(mcp|cli)\.ts$)/]', message = "import() follows the layer rule above." },
+]
+
+[[lint.overrides]]
+files = ["src/daemon/**"]
+excludeFiles = ["src/daemon/protocol.ts", "src/daemon/pidfile.ts", "src/daemon/client.ts"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["../commands/**", "../cli/**", "../mcp.ts", "../cli.ts"], message = "src/daemon may import only leaf modules, state, snapshot, browser and daemon: commands reach the daemon, never the other way. Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = 'ImportExpression[source.value=/^\.\.\/(commands\/|cli\/|(mcp|cli)\.ts$)/]', message = "import() follows the layer rule above." },
+]
+
+[[lint.overrides]]
+files = ["src/daemon/client.ts"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["../browser.ts", "./server.ts", "./main.ts", "../commands/**", "../cli/**", "../mcp.ts", "../cli.ts"], message = "src/daemon/client.ts is the command side of the socket: it may import only leaf modules, state, snapshot and daemon/protocol, never the browser or the daemon process (server.ts, main.ts). Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = 'ImportExpression[source.value=/^(\.\.\/(commands\/|cli\/|(browser|mcp|cli)\.ts$)|\.\/(server|main)\.ts$)/]', message = "import() follows the layer rule above." },
+]
+
+[[lint.overrides]]
+files = ["src/commands/**"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["../browser.ts", "../daemon/server.ts", "../daemon/main.ts", "../cli/**", "!../cli/parser.ts", "../mcp.ts", "../cli.ts"], message = "src/commands talk to the daemon only through daemon/client.ts and daemon/protocol.ts (never browser.ts, daemon/server.ts or daemon/main.ts), and from src/cli use only cli/parser.ts: cli/registry.ts collects the commands. Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = 'ImportExpression[source.value=/^\.\.\/(daemon\/(server|main)\.ts$|cli\/(?!parser\.ts$)|(browser|mcp|cli)\.ts$)/]', message = "import() follows the layer rule above." },
+]
+
+[[lint.overrides]]
+files = ["src/cli/**"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["../browser.ts", "../daemon/**", "../mcp.ts", "../cli.ts"], message = "src/cli may import only cli, commands and leaf modules: it reaches the daemon through commands. Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = 'ImportExpression[source.value=/^\.\.\/(daemon\/|(browser|mcp|cli)\.ts$)/]', message = "import() follows the layer rule above." },
+]
+
+[[lint.overrides]]
+files = ["src/mcp.ts"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+  "error",
+  { patterns = [
+    { group = ["./cli.ts", "./browser.ts", "./daemon/**"], message = "src/mcp.ts may import cli, commands and leaf modules, never cli.ts: cli.ts is mid-evaluation when it loads mcp.ts, and importing it back deadlocked the old compiled binary. Layers depend only downward: leaves (errors, page-scripts, serialize, socket-write, daemon/protocol, daemon/pidfile) → state, snapshot → browser → daemon → commands → cli → mcp → cli.ts." },
+  ] },
+]
+"no-restricted-syntax" = [
+  "error",
+  { selector = 'ImportExpression[source.value=/^\.\/(daemon\/|(cli|browser)\.ts$)/]', message = "import() follows the layer rule above." },
+]

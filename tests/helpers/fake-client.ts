@@ -62,13 +62,13 @@ export function fakeClient(handlers: FakeHandlers = {}, opts: { dialogs?: Dialog
       if (op === "screenshot") {
         const [path, scale] = args as ArgsOf<"screenshot">;
         const raw = handlers.screenshot ? await handlers.screenshot(path, scale) : ONE_PX_PNG;
-        if (typeof raw === "object" && "dpr" in raw) return raw as never;
+        if (typeof raw === "object" && "dpr" in raw) return raw;
         const b64 = typeof raw === "string" ? raw : ONE_PX_PNG;
         await Bun.write(path, Buffer.from(b64, "base64"));
         return (typeof raw === "object" ? { ...raw, path } : { path }) as never;
       }
       const fn = (handlers[op] ?? (op === "resolve" ? handlers.evaluate : undefined) ?? defaults[op]) as ((...a: unknown[]) => unknown) | undefined;
-      return (fn ? await fn(...args) : undefined) as never;
+      return fn ? await fn(...args) : undefined;
     },
     dialogs: () => (c.reporting ? [...(opts.dialogs ?? [])] : []),
     close() {},

@@ -47,7 +47,7 @@ runOrSkip("e2e: actions on WebKit", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     else delete process.env.HOME;
     await rm(tmp, { recursive: true, force: true });
@@ -343,7 +343,7 @@ runOrSkip("e2e: the reported URL follows the page (#51)", () => {
     try {
       await cmdClose(ctx);
     } catch {}
-    server?.stop(true);
+    void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     else delete process.env.HOME;
     await rm(tmp, { recursive: true, force: true });
