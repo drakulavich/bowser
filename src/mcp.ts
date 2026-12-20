@@ -464,7 +464,7 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncIterable<string>
 
 async function installedVersion(): Promise<string | undefined> {
   try {
-    return (await Bun.file(new URL("../package.json", import.meta.url)).json()).version;
+    return ((await Bun.file(new URL("../package.json", import.meta.url)).json()) as { version?: string }).version;
   } catch {
     return undefined;
   }
@@ -488,7 +488,7 @@ export async function serveLines(
   for await (const line of input) {
     let req: { id?: unknown; method?: unknown } | undefined;
     try {
-      req = JSON.parse(line);
+      req = JSON.parse(line) as typeof req;
     } catch {}
     if (handover) {
       // A call it cancels may still be running here.
@@ -572,7 +572,7 @@ function startHandover(
   const refuse = (line: string, running?: string): Promise<void> | undefined => {
     let req: { id?: unknown; method?: unknown } | undefined;
     try {
-      req = JSON.parse(line);
+      req = JSON.parse(line) as typeof req;
     } catch {}
     if (!req || req.id === undefined || req.id === null) return;
     if (req.method === "ping" || req.method === "tools/list") {

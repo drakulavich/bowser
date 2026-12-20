@@ -617,11 +617,11 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
    *  (F27): anything else the page added never reaches the reply. */
   function take(log: unknown): void {
     if (!Array.isArray(log)) return;
-    for (const d of log) {
+    for (const d of log as Partial<DialogReport>[]) {
       if (!DIALOG_TYPES.has(d?.type) || typeof d.message !== "string" || (d.state !== "accepted" && d.state !== "dismissed")) continue;
       // In the shim's key order, which --json prints.
       const report: DialogReport = {
-        type: d.type,
+        type: d.type as DialogReport["type"],
         message: d.message,
         ...(typeof d.defaultValue === "string" ? { defaultValue: d.defaultValue } : {}),
         state: d.state,

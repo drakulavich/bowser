@@ -251,7 +251,7 @@ async function reopenHint(session: string): Promise<string> {
 /** undefined where package.json is not on disk (a compiled binary). */
 async function installedVersion(): Promise<string | undefined> {
   try {
-    return (await Bun.file(new URL("../../package.json", import.meta.url)).json()).version;
+    return ((await Bun.file(new URL("../../package.json", import.meta.url)).json()) as { version?: string }).version;
   } catch {
     return undefined;
   }
