@@ -45,6 +45,7 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     name: e2e (WebKit, macOS)
     runs-on: macos-latest
+    timeout-minutes: 20
     needs: unit
     permissions:
       contents: read
