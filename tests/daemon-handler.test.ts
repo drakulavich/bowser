@@ -524,7 +524,7 @@ describe("createHandler", () => {
     expect(res).toEqual({ id: 7, ok: false, error: "unknown op: dblclick" });
   });
 
-  test("shutdown replies before the process exits", async () => {
+  test.serial("shutdown replies before the process exits", async () => {
     // The daemon writes the reply from handle().then(...); the exit must be a
     // macrotask or it runs first and every close hangs (PR 3, Ruling 4).
     const order: string[] = [];
@@ -1680,7 +1680,7 @@ describe("a page's Array.prototype.toJSON (#76)", () => {
     }
   };
 
-  test("an eval result and its dialogs keep their arrays", async () => {
+  test.serial("an eval result and its dialogs keep their arrays", async () => {
     const b = webkitBrowser();
     const h = createHandler(b);
     const res = await patched(() => h(rep("evaluate", ["(window.confirm('sure?'), ['x', ['y']])"])));
@@ -1692,7 +1692,7 @@ describe("a page's Array.prototype.toJSON (#76)", () => {
     });
   });
 
-  test("the dialog log read around an action keeps its entries", async () => {
+  test.serial("the dialog log read around an action keeps its entries", async () => {
     const b = webkitBrowser();
     b.click = async () => {
       b.page("alert", "hi");
@@ -1702,7 +1702,7 @@ describe("a page's Array.prototype.toJSON (#76)", () => {
     expect(res.dialogs).toEqual([{ type: "alert", message: "hi", state: "dismissed", unanswered: true }]);
   });
 
-  test("the user's own JSON.stringify still sees the page's toJSON", async () => {
+  test.serial("the user's own JSON.stringify still sees the page's toJSON", async () => {
     const h = createHandler(webkitBrowser());
     expect(await patched(() => h(req("evaluate", ["JSON.stringify(['x'])"])))).toEqual({
       id: 7,

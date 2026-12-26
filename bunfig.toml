@@ -4,6 +4,8 @@ minimumReleaseAge = 259200
 [test]
 # Keeps every test off the real ~/.bowser; see the file.
 preload = ["./tests/helpers/preload-home.ts"]
+# Only files whose tests share no process.env, HOME or module state; one that patches a global is `test.serial` (`describe.serial` has no effect here).
+concurrentTestGlob = "**/{daemon-handler,browser}.test.ts"
 
 [fmt]
 printWidth = 160
