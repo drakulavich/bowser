@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { str } from "../cli/parser.ts";
 import { DaemonNotAnswering, liveDaemonPid, pidPath, socketPath } from "../daemon/client.ts";
 import { claimSession, isAlive, isOurDaemon } from "../daemon/pidfile.ts";
+import { REAL_CLOCK, sleep, type Clock } from "../serialize.ts";
 import { ensureSessionDir, isValidSessionName, loadState, profileDir, saveState, sessionDir, sessionsRoot, statePath, type SessionState } from "../state.ts";
 import { claimRestartLock, LOCK, releaseRestartLock } from "./restart-lock.ts";
 import { connector, emptyState, reply, replyPage, syncState, withPageClient, type CommandContext, type Command } from "./context.ts";
@@ -192,11 +193,11 @@ async function readPidFile(path: string): Promise<number | null> {
 }
 
 /** Poll until `pid` is gone, up to the grace period, and report whether it went. */
-async function waitGone(proc: ProcessOps, pid: number): Promise<boolean> {
-  const deadline = Date.now() + proc.graceMs;
-  while (Date.now() < deadline) {
+async function waitGone(proc: ProcessOps, pid: number, clock: Clock = REAL_CLOCK): Promise<boolean> {
+  const deadline = clock.now() + proc.graceMs;
+  while (clock.now() < deadline) {
     if (!proc.alive(pid)) return true;
-    await Bun.sleep(25);
+    await sleep(25, clock);
   }
   return !proc.alive(pid);
 }
@@ -239,7 +240,7 @@ export async function stopDaemon(
   } catch {}
 
   let ended = false;
-  if (pid !== null && !(await waitGone(proc, pid))) {
+  if (pid !== null && !(await waitGone(proc, pid, ctx.clock))) {
     // Still running after being asked to stop, or never reachable to ask.
     if (!(await proc.ours(pid, session))) {
       // Either the number was reused and our daemon is long gone, or the
@@ -254,7 +255,7 @@ export async function stopDaemon(
     }
     proc.term(pid);
     ended = true;
-    if (!(await waitGone(proc, pid))) {
+    if (!(await waitGone(proc, pid, ctx.clock))) {
       throw new Error(`close: daemon for session '${session}' (pid ${pid}) is still running`);
     }
   }
@@ -272,7 +273,7 @@ export async function closeOne(ctx: CommandContext, session: string, proc: Proce
  *  name never opened, or a directory a refused start left (ET-28). */
 async function closeSession(ctx: CommandContext, session: string, proc: ProcessOps, claim = claimSession): Promise<{ text: string; open: boolean }> {
   // An upgrade restart holds the lock from its stop to its open (ET-32).
-  const locked = await claimRestartLock(session, claim);
+  const locked = await claimRestartLock(session, claim, ctx.clock);
   try {
     return await closeLocked(ctx, session, proc, locked);
   } finally {
