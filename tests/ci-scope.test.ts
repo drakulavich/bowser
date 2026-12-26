@@ -14,6 +14,7 @@ async function scope(
   files: Changed[],
   gh = FILTER,
   noPull = 'case "$*" in */commits/*/pulls*) exit 1 ;; esac',
+  status = "ahead",
 ): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "bowser-scope-"));
   try {
@@ -25,7 +26,7 @@ ${gh}
 `,
     );
     await chmod(join(dir, "gh"), 0o755);
-    await Bun.write(join(dir, "answer.json"), JSON.stringify(event === "push" ? { files } : files));
+    await Bun.write(join(dir, "answer.json"), JSON.stringify(event === "push" ? { status, files } : files));
     await Bun.write(join(dir, "event.json"), '{"number": 7, "before": "aaa"}');
     await Bun.write(join(dir, "out"), "");
     const env = {
@@ -72,10 +73,15 @@ test.each([
   "tests/e2e-mcp.test.ts",
   "tests/fixtures/a.md",
   ".github/workflows/test.yml",
+  ".github/workflows/actions.lock",
   ".github/scripts/e2e-scope.sh",
   "new-file",
 ])("e2e-scope.sh runs e2e when %s changed too", async (path) => {
   expect(await scope("pull_request", changed("README.md", path))).toBe("");
+});
+
+test("e2e-scope.sh runs e2e on a forced push", async () => {
+  expect(await scope("push", docs(1), undefined, undefined, "diverged")).toBe("");
 });
 
 describe("e2e-scope.sh on a push of a merged PR", () => {
@@ -87,7 +93,7 @@ describe("e2e-scope.sh on a push of a merged PR", () => {
       merged: { tree: { sha: merged } },
       tested: { tree: { sha: tested } },
       checks: { check_runs: checks.map((c) => ({ app: { slug: "github-actions" }, ...c })) },
-      compare: { files: changed("src/cli.ts") },
+      compare: { status: "ahead", files: changed("src/cli.ts") },
     };
     return scope(
       "push",

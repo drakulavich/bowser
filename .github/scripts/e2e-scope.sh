@@ -21,7 +21,8 @@ changed_files() {
   local files='.[] | .filename, (.previous_filename // empty)' api="repos/$GITHUB_REPOSITORY"
   case $GITHUB_EVENT_NAME in
     pull_request) gh api --paginate "$api/pulls/$(jq -r .number "$GITHUB_EVENT_PATH")/files" --jq "$files" ;;
-    push) gh api "$api/compare/$(jq -r .before "$GITHUB_EVENT_PATH")...$GITHUB_SHA" --jq ".files | $files" ;;
+    # A forced push is not "ahead", and its list leaves out what it removed.
+    push) gh api "$api/compare/$(jq -r .before "$GITHUB_EVENT_PATH")...$GITHUB_SHA" --jq "select(.status == \"ahead\").files | $files" ;;
     *) return 1 ;;
   esac
 }
@@ -34,7 +35,7 @@ only_inert_files() {
   [ "$(wc -l <<<"$files")" -lt 300 ] || return 1
   while IFS= read -r path; do
     case $path in
-      src/* | tests/e2e* | tests/*/* | .github/workflows/test.yml | .github/scripts/*) return 1 ;;
+      src/* | tests/e2e* | tests/*/* | .github/workflows/test.yml | .github/workflows/actions.lock | .github/scripts/*) return 1 ;;
       *.md | LICENSE | knip.json | .gitignore | docs/* | bench/* | skills/* | scripts/* | tests/*.test.ts) ;;
       .github/* | .claude/* | .claude-plugin/* | .entire/*) ;;
       *) return 1 ;;
