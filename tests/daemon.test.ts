@@ -25,7 +25,7 @@ import {
 } from "../src/daemon/client.ts";
 import { removePidFileIfOwned } from "../src/daemon/server.ts";
 import { claimSession, looksLikeOurDaemon } from "../src/daemon/pidfile.ts";
-import { daemonPids, killDaemons, waitFor } from "./helpers/daemons.ts";
+import { daemonPids, holdSession, killDaemons, waitFor } from "./helpers/daemons.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
 import { manualClock } from "./helpers/manual-clock.ts";
 
@@ -335,12 +335,7 @@ describe("connectOrSpawn after the session's browser exited (F28)", () => {
   describe("a live daemon of ours that does not accept connections", () => {
     const unreachable = async (session: string) => {
       await crashed(session);
-      const holder = Bun.spawn([process.execPath, "-e", "setInterval(()=>{},1e9)", "/x/src/daemon/main.ts", session], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      });
-      await waitFor(async () => (await daemonPids(session)).includes(holder.pid));
+      const holder = await holdSession(session);
       await Bun.write(pidPath(session), String(holder.pid));
       return holder;
     };
@@ -559,13 +554,8 @@ describe("session claim (F29)", () => {
 
   /** A process `ps` shows as our daemon for `session`: a live holder. */
   const liveHolder = async (session: string) => {
-    const p = Bun.spawn([process.execPath, "-e", "setInterval(()=>{},1e9)", "/x/src/daemon/main.ts", session], {
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
+    const p = await holdSession(session);
     spawned.push(p);
-    await waitFor(async () => (await daemonPids(session)).includes(p.pid));
     return p;
   };
 
