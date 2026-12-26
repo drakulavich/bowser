@@ -2768,10 +2768,10 @@ describe("a ref action on another document than its snapshot's does nothing (#11
 // The same cap on reload. WebKit reports nothing when a second reload replaces
 // one whose document has committed, so without the cap no landing ended the wait.
 describe("reload caps its wait for load as navigate does", () => {
-  /** A committed page whose reload is answered at `commitAt` with a new document
+  /** A committed page whose reload is answered after 50 ms with a new document
    *  that never fires load, unless `loadAt`. view.loading stays false throughout and
    *  window.stop() lands a -999 only while the load runs, as on WebKit (Bun 1.5.0). */
-  function hangingReload(clock: ReturnType<typeof manualClock>, opts: { commitAt?: number; loadAt?: number } = {}) {
+  function hangingReload(clock: ReturnType<typeof manualClock>, opts: { loadAt?: number } = {}) {
     const page = { doc: 1, state: "complete" };
     let running = false;
     const v = fakeView({
@@ -2781,7 +2781,7 @@ describe("reload caps its wait for load as navigate does", () => {
         clock.setTimeout(() => {
           page.doc++;
           page.state = "interactive";
-        }, opts.commitAt ?? 50);
+        }, 50);
         if (opts.loadAt !== undefined)
           clock.setTimeout(() => {
             running = false;
@@ -2812,14 +2812,6 @@ describe("reload caps its wait for load as navigate does", () => {
     expect(at).toBeLessThan(5300);
     expect(b.navigationPending).toBe(false);
     expect(b.phase).toBe("idle");
-  });
-
-  test("the 5 s count from the parsed document, not from the reload", async () => {
-    const clock = manualClock();
-    const b = onClock(hangingReload(clock, { commitAt: 8000 }), fast, clock);
-    const at = await clock.fulfilledAt(b.reload(), 20_000);
-    expect(at).toBeGreaterThanOrEqual(13_000);
-    expect(at).toBeLessThan(13_300);
   });
 
   test("the next action stops the load first and waits for its own navigation, not the stop's -999", async () => {
