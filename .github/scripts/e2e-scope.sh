@@ -17,9 +17,36 @@ passed_on_pr() {
   grep -qx success <<<"$results" && ! grep -qvxE 'success|skipped' <<<"$results"
 }
 
+changed_files() {
+  local files='.[] | .filename, (.previous_filename // empty)' api="repos/$GITHUB_REPOSITORY"
+  case $GITHUB_EVENT_NAME in
+    pull_request) gh api --paginate "$api/pulls/$(jq -r .number "$GITHUB_EVENT_PATH")/files" --jq "$files" ;;
+    # compare answers at most 300 files, with no sign that it cut the list.
+    push) gh api "$api/compare/$(jq -r .before "$GITHUB_EVENT_PATH")...$GITHUB_SHA" --jq "if (.files | length) < 300 then .files | $files else error(\"cut\") end" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Every changed file is one no browser test reads. A path not listed here runs e2e.
+only_inert_files() {
+  local files path
+  files=$(changed_files) && [ -n "$files" ] || return 1
+  while IFS= read -r path; do
+    case $path in
+      tests/e2e* | tests/*/* | .github/workflows/test.yml | .github/scripts/*) return 1 ;;
+      *.md | LICENSE | knip.json | .gitignore | docs/* | bench/* | skills/* | scripts/* | tests/*.test.ts) ;;
+      .github/* | .claude/* | .claude-plugin/* | .entire/*) ;;
+      *) return 1 ;;
+    esac
+  done <<<"$files"
+}
+
 if passed_on_pr; then
   echo "e2e=false" >>"$GITHUB_OUTPUT"
   echo "e2e: skipped, the PR passed it on this tree"
+elif only_inert_files; then
+  echo "e2e=false" >>"$GITHUB_OUTPUT"
+  echo "e2e: skipped, no changed file can affect it"
 else
   echo "e2e: runs"
 fi
