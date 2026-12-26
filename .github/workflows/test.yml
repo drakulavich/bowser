@@ -24,10 +24,16 @@ jobs:
       id-token: write # GitHub OIDC for Flakiness.io
       pull-requests: write
       checks: write
+    outputs:
+      e2e: ${{ steps.scope.outputs.e2e }}
     steps:
       - uses: drakulavich/bite-the-diff@v1.2.1
         if: github.event_name == 'pull_request'
       - uses: actions/checkout@v7.0.1
+      - id: scope
+        run: .github/scripts/e2e-scope.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version-file: .bun-version
@@ -42,7 +48,7 @@ jobs:
         run: bun scripts/upload-flakiness.ts unit.xml bun Laputa/bowser
 
   e2e-webkit:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && needs.unit.outputs.e2e != 'false' }}
     name: e2e (WebKit, macOS)
     runs-on: macos-latest
     needs: unit
