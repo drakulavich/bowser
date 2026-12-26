@@ -173,9 +173,9 @@ runOrSkip("e2e: markdown", () => {
   };
 
   describe("markdown <url>, run as its own process", () => {
-    const cli = (home: string, ...args: string[]) =>
-      Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), ...args], {
-        env: { ...process.env, HOME: home },
+    const cli = (env: Record<string, string>, url: string) =>
+      Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), "markdown", url], {
+        env: { ...process.env, ...env },
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -196,13 +196,13 @@ runOrSkip("e2e: markdown", () => {
 
     test("prints the page, exits and leaves no session", async () => {
       const dir = await home();
-      const p = cli(dir, "markdown", `${base}/late.html`);
+      const p = cli({ HOME: dir }, `${base}/late.html`);
       expect([await new Response(p.stdout).text(), await new Response(p.stderr).text(), await p.exited]).toEqual(["Rendered late\n", "", 0]);
       expect(existsSync(join(dir, ".bowser"))).toBe(false);
     }, 60_000);
 
     test("killed while the page loads, it takes its browser with it", async () => {
-      const p = cli(await home(), "markdown", `${base}/hang.html`);
+      const p = cli({ HOME: await home() }, `${base}/hang.html`);
       await hung.promise;
       const browser = await children(p.pid);
       expect(browser.length).toBeGreaterThan(0);
@@ -211,10 +211,7 @@ runOrSkip("e2e: markdown", () => {
     }, 60_000);
 
     test("a page stuck in a loop fails at the budget and exits 2", async () => {
-      const p = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), "markdown", "data:text/html,<script>for(;;);</script>"], {
-        env: { ...process.env, HOME: await home(), BOWSER_OP_TIMEOUT_MS: "1000" },
-        stderr: "pipe",
-      });
+      const p = cli({ HOME: await home(), BOWSER_OP_TIMEOUT_MS: "1000" }, "data:text/html,<script>for(;;);</script>");
       expect([await new Response(p.stderr).text(), await p.exited]).toEqual(["bowser: 'markdown' timed out after 1000ms (in its 'navigate' step)\n", 2]);
     }, 60_000);
   });
