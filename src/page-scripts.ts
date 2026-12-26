@@ -40,7 +40,7 @@ const CSS_PATH = String.raw`
     return 'html > ' + chain(el);
   }`;
 
-/** An expression for the element querySelector(selector) answers. WebKit matches a cssPath chain in time quadratic in the
+/** An expression for the element `selector` names, a cssPath or the user's own. WebKit matches a cssPath chain in time quadratic in the
  *  siblings, so a chain is walked child by child; what the walk does not take or find goes to querySelector. */
 export function find(selector: string): string {
   return String.raw`((selector) => {
