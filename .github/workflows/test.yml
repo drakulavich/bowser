@@ -59,7 +59,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: E2E on WebKit
         # e2e-compat skips here: the runner has no playwright-cli.
-        run: bun test tests/e2e --reporter=junit --reporter-outfile=e2e.xml
+        run: bun test tests/e2e --parallel=3 --reporter=junit --reporter-outfile=e2e.xml
       - name: Upload to Flakiness.io
         if: always()
         continue-on-error: true
