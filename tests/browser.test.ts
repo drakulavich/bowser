@@ -1537,7 +1537,7 @@ describe("navigate to a fragment", () => {
       const v = fakeView({
         evaluate: async (expr) => {
           v.calls.push(["evaluate", [expr]]);
-          return expr === DOC_ID ? "d1" : expr === READ_URL ? at : undefined;
+          return expr === DOC_ID ? "d1" : expr === READ_URL ? at : expr === NAV_COUNT ? 0 : undefined;
         },
       });
       await wrapView(v, fast).navigate(to);
@@ -1546,6 +1546,65 @@ describe("navigate to a fragment", () => {
       ]);
     });
   }
+});
+
+describe("navigate to a fragment whose handler opens a page", () => {
+  /** The page's answers; `moved` runs when the page moves. */
+  function handling(moved: (v: Fake, page: { navs: number }) => void) {
+    const { v, page } = pageNavView();
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === DOC_ID) return "d1";
+      if (expr === READ_URL) return "https://x/p";
+      if (expr.includes("location.href =")) moved(v, page);
+      return answer(expr);
+    };
+    return v;
+  }
+
+  test("waits past settleMs for that page to land", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.land("https://x/opened"), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+    expect(v.url).toBe("https://x/opened");
+  });
+
+  test("the -999 of a navigation the move cancelled is not that page's landing", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+      clock.setTimeout(() => page.navs++, 15);
+      clock.setTimeout(() => v.land("https://x/opened"), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+    expect(v.url).toBe("https://x/opened");
+  });
+
+  test("a page its handler replaces with another is not the last one", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+      clock.setTimeout(() => {
+        page.navs++;
+        v.onNavigationFailed?.(new Error(CANCELLED));
+      }, 1000);
+      clock.setTimeout(() => v.land("https://x/opened"), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+  });
+
+  test("a handler's navigation that opens no page ends the wait", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error("Frame load interrupted")), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+  });
 });
 
 // ET-13, measured on WebKit (Bun 1.4.4): navigate() answers whichever

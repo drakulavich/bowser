@@ -515,6 +515,18 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       await sleep(10);
     }
   };
+  /** After a move within the page: wait, with no cap, for the landing of a navigation its handlers start within graceMs. */
+  const afterMove = async (before: number, arrivedBefore: number): Promise<void> => {
+    const began = clock.now();
+    while (arrived === arrivedBefore && clock.now() - began < timing.graceMs) await sleep(10);
+    let started: unknown;
+    // A page that is busy or being replaced has not said "none".
+    while (arrived === arrivedBefore && typeof (started = await ask(NAV_COUNT, timing.settleMs)) !== "number") await sleep(10);
+    if (arrived !== arrivedBefore || started === 0 || (landed !== before && !cancelled(failure))) return;
+    // A -999 so far can be of a navigation from before the move, which the count never saw: the last one counted is still to land.
+    armedAt = landed - (started as number) + 1;
+    await follow(Infinity);
+  };
   /** The pending navigation failed after the watch ended: it stays pending
    *  while the page is asked whether a script started another (#98). */
   const replaced = async (): Promise<void> => {
@@ -648,14 +660,25 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         phase = "idle";
       }
     },
-    /** Move to another fragment of the open page, as a click on a link to it would; false when `url` is not one.
+    /** Move to another fragment of the open page; false when `url` is not one.
      *  WebKit reports no landing for that move, so a navigate() there never settles (#367, Bun 1.5.0). */
     async toFragment(url: string): Promise<boolean> {
       const to = URL.parse(url)?.href;
       if (!to?.includes("#")) return false;
       const at = await ask(READ_URL, timing.graceMs);
       if (typeof at !== "string" || at === to || at.split("#")[0] !== to.split("#")[0]) return false;
-      await this.act(() => evaluate(moveScript(to)));
+      await ask(NAV_ARM, timing.graceMs);
+      if (actionCancelled) throw new Error("request timed out before the navigation was sent");
+      const before = landed;
+      const arrivedBefore = arrived;
+      phase = "acting";
+      try {
+        await evaluate(moveScript(to));
+        phase = "delivered";
+        await afterMove(before, arrivedBefore);
+      } finally {
+        phase = "idle";
+      }
       return true;
     },
     /** Run `go`, a navigate(). WebKit answers it with the first landing
