@@ -289,7 +289,11 @@ const ROLE_NAME = String.raw`
   const labelsOf = (el) => {
     if (!labelMap) {
       labelMap = new Map();
-      for (const l of document.querySelectorAll('label')) if (l.control) labelMap.set(l.control, [...(labelMap.get(l.control) || []), l]);
+      for (const l of document.querySelectorAll('label')) {
+        const c = l.control;
+        if (labelMap.has(c)) labelMap.get(c).push(l);
+        else if (c) labelMap.set(c, [l]);
+      }
     }
     return labelMap.get(el) || [];
   };
