@@ -6,7 +6,7 @@ Every line below traces to a real failure that no test or type check catches. Wh
 
 ## Checking a change
 
-- `bun test` skips every browser test and does not type-check or lint. Before calling a change done, run `bun run check`; for a daemon, browser or page-script change, also the browser tests that drive it, `BOWSER_E2E=1 bun test tests/e2e-<area>`; CI runs all of them. (PR #23, PR #46)
+- `bun test` skips every browser test and does not type-check or lint. Before calling a change done, run `bun run check`; for a daemon, browser or page-script change, also the browser tests that drive it, `BOWSER_E2E=1 bun test tests/e2e-<area>`; CI runs the rest, but not `e2e-compat` or the tests that need `BOWSER_E2E_NET=1`. (PR #23, PR #46)
 
 ## Code traps
 
