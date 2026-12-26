@@ -547,6 +547,21 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
     }
     return false;
   };
+  /** Wait for `landing`, at most until capLoad ends it; answers whether it was capped. */
+  const landingOrCap = async (origin: unknown, landing: (load: LoadWatch) => Promise<void>): Promise<boolean> => {
+    const load: LoadWatch = { over: false };
+    loadWatch = load;
+    const ended = landing(load).then(() => false);
+    const racers = [ended];
+    // A watcher ended by interrupt() must not finish the wait: the landing is still pending.
+    if (origin !== undefined) racers.push(capLoad(origin, load).then((capped) => capped || new Promise<never>(() => {})));
+    try {
+      return await Promise.race(racers);
+    } finally {
+      load.over = true;
+      ended.catch(() => {});
+    }
+  };
   /** Whether navigate() landed on its own page (ET-13): WebKit answers it
    *  with whichever navigation ends first, and a script on the page left can
    *  replace it. Only a page that script sent has `leaving` as referrer, and
@@ -659,11 +674,9 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       const leftKey = await ask(ENTRY_KEY, timing.graceMs);
       // The baseline read can outlast the budget: the command has been told it failed.
       if (actionCancelled) throw new Error("request timed out before the navigation was sent");
-      const load: LoadWatch = { over: false };
-      loadWatch = load;
       const replacedBy = () =>
         new Error(`navigate: the navigation to ${url} was cancelled by another navigation; run 'bowser snapshot' to see where the page is`);
-      const loaded = (async () => {
+      const capped = await landingOrCap(origin, async (load) => {
         const leaving = view.url;
         try {
           await go();
@@ -677,22 +690,8 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
           }
         }
         if (!(await ownLanding(url, leaving, leftKey, load))) throw replacedBy();
-      })();
-      const racers = [loaded];
-      if (origin !== undefined)
-        racers.push(
-          // A watcher ended by interrupt() must not finish navigate: go() is still pending.
-          capLoad(origin, load).then((capped) => {
-            if (!capped) return new Promise<void>(() => {});
-            loadLeft = true;
-          }),
-        );
-      try {
-        await Promise.race(racers);
-      } finally {
-        load.over = true;
-        loaded.catch(() => {});
-      }
+      });
+      if (capped) loadLeft = true;
     },
     stopLoadLeft,
     /** Reload the committed page, or leave the initial document, to free a
