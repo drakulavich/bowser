@@ -2,7 +2,7 @@ import pkg from "../../package.json";
 import { opTimeoutMs } from "../budget.ts";
 import { BrowserExited, HEALTH_PING_MS, OlderDaemon, recordedProfile } from "../daemon/client.ts";
 import type { PageState } from "../daemon/protocol.ts";
-import { withTimeout } from "../serialize.ts";
+import { REAL_CLOCK, sleep, withTimeout } from "../serialize.ts";
 import { loadState, saveState } from "../state.ts";
 import { connector, type CommandContext } from "./context.ts";
 import { cmdOpen, stopDaemon } from "./navigation.ts";
@@ -13,18 +13,19 @@ import { UserError } from "../errors.ts";
  *  another command's restart, or found the session closed. */
 export async function restartSession(ctx: CommandContext, err: OlderDaemon | BrowserExited): Promise<boolean> {
   const session = ctx.session;
+  const clock = ctx.clock ?? REAL_CLOCK;
   // No daemon, because another command is restarting it: wait for that one.
   if (err instanceof BrowserExited) {
     if (otherHolder(session) === null) throw err;
     const budget = opTimeoutMs();
-    const deadline = budget ? Date.now() + budget : Infinity;
+    const deadline = budget ? clock.now() + budget : Infinity;
     while (otherHolder(session) !== null) {
-      if (Date.now() > deadline) throw beingRestarted(session);
-      await Bun.sleep(50);
+      if (clock.now() > deadline) throw beingRestarted(session);
+      await sleep(50, clock);
     }
     return false;
   }
-  if (!(await claimRestartLock(session))) return false;
+  if (!(await claimRestartLock(session, undefined, clock))) return false;
   try {
     // The holder this command waited for may have restarted it already, or a
     // `close` may have ended it: only an older daemon is restarted.
@@ -85,7 +86,7 @@ async function oldDaemonState(ctx: CommandContext, session: string): Promise<{ u
     return undefined;
   }
   try {
-    const s: Partial<PageState> | undefined = await withTimeout(c.request("state"), HEALTH_PING_MS, "state");
+    const s: Partial<PageState> | undefined = await withTimeout(c.request("state"), HEALTH_PING_MS, "state", ctx.clock);
     if (typeof s?.url !== "string") return undefined;
     return typeof s.budgetMs === "number" ? { url: s.url, budgetMs: s.budgetMs } : { url: s.url };
   } catch {

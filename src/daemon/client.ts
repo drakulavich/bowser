@@ -6,7 +6,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import pkg from "../../package.json";
 import { opTimeoutMs } from "../budget.ts";
-import { withTimeout } from "../serialize.ts";
+import { REAL_CLOCK, sleep, withTimeout, type Clock } from "../serialize.ts";
 import { isAlive, isOurDaemon } from "./pidfile.ts";
 import { lineReader } from "../socket-lines.ts";
 import { flushSocket, socketWriteAll } from "../socket-write.ts";
@@ -45,6 +45,7 @@ export class DaemonClient implements DaemonConnection {
     /** The command the user ran, sent with each request so a timeout can
      *  name it (F21). */
     private readonly command?: string,
+    private readonly clock: Clock = REAL_CLOCK,
   ) {}
 
   private get closedMessage(): string {
@@ -114,7 +115,7 @@ export class DaemonClient implements DaemonConnection {
     if (this.closed) return Promise.reject(this.notAnswering ? new DaemonNotAnswering(this.session) : new Error(this.closedMessage));
     const id = this.nextId++;
     const budget = opTimeoutMs();
-    if (op !== "ping") this.start ??= Date.now();
+    if (op !== "ping") this.start ??= this.clock.now();
     const timed = budget > 0 && this.start !== undefined;
     const line =
       JSON.stringify({
@@ -123,18 +124,18 @@ export class DaemonClient implements DaemonConnection {
         args,
         ...(this.report ? { report: true } : {}),
         ...(this.command ? { cmd: this.command } : {}),
-        ...(timed ? { budgetMs: budget - (Date.now() - this.start!), budgetTotalMs: budget } : {}),
+        ...(timed ? { budgetMs: budget - (this.clock.now() - this.start!), budgetTotalMs: budget } : {}),
       }) + "\n";
     return new Promise((resolve, reject) => {
       // Cleared on every settle: a pending timer keeps the CLI alive after it printed.
-      const timer = timed ? setTimeout(() => this.giveUp(), this.start! + budget + CLIENT_MARGIN_MS - Date.now()) : undefined;
+      const timer = timed ? this.clock.setTimeout(() => this.giveUp(), this.start! + budget + CLIENT_MARGIN_MS - this.clock.now()) : undefined;
       this.pending.set(id, {
         resolve: (result) => {
-          clearTimeout(timer);
+          this.clock.clearTimeout(timer);
           resolve(result);
         },
         reject: (err) => {
-          clearTimeout(timer);
+          this.clock.clearTimeout(timer);
           reject(err);
         },
       });
@@ -188,6 +189,8 @@ export interface ConnectOptions {
   daemonBudgetMs?: number | null;
   /** The bowser version installed on disk now; a test fakes it. */
   installedVersion?: () => Promise<string | undefined>;
+  /** The real clock unless a test fakes it. */
+  clock?: Clock;
 }
 
 /** A daemon whose socket accepted the connection and never answered the
@@ -332,7 +335,8 @@ export const DAEMON_PROFILE_ENV = "BOWSER_DAEMON_PROFILE";
 /** Connect to a session's daemon, or spawn one if it isn't running. */
 export async function connectOrSpawn(session: string, opts: ConnectOptions = {}): Promise<DaemonClient> {
   const sock = socketPath(session);
-  const client = new DaemonClient(sock, session, opts.command);
+  const clock = opts.clock ?? REAL_CLOCK;
+  const client = new DaemonClient(sock, session, opts.command, clock);
   let connected = false;
   let answer: unknown;
   try {
@@ -342,7 +346,7 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // answers — stopped, or blocked in a syscall — would otherwise hang every
     // caller forever, `list` included. Treating it as unreachable is what the
     // callers already know how to handle.
-    answer = await withTimeout(client.request("ping"), HEALTH_PING_MS, "ping");
+    answer = await withTimeout(client.request("ping"), HEALTH_PING_MS, "ping", clock);
   } catch {
     // Close before falling through: a connected socket that is never closed
     // keeps the process alive after the command has printed its answer.
@@ -370,16 +374,16 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     if (bunError) throw new UserError(bunError);
     await spawnDaemon(session, opts.profile, opts.daemonBudgetMs);
     // Poll until the socket is listening.
-    const start = Date.now();
-    while (Date.now() - start < 5000) {
-      const c = new DaemonClient(sock, session, opts.command);
+    const start = clock.now();
+    while (clock.now() - start < 5000) {
+      const c = new DaemonClient(sock, session, opts.command, clock);
       let reply: unknown;
       try {
         await c.connect();
-        reply = await withTimeout(c.request("ping"), HEALTH_PING_MS, "ping");
+        reply = await withTimeout(c.request("ping"), HEALTH_PING_MS, "ping", clock);
       } catch {
         c.close();
-        await Bun.sleep(50);
+        await sleep(50, clock);
         continue;
       }
       return checked(c, session, reply, opts);

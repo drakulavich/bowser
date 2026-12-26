@@ -31,6 +31,7 @@ import {
   selectScript,
   setCheckedScript,
 } from "./page-scripts.ts";
+import { REAL_CLOCK, type Clock } from "./serialize.ts";
 import { GONE, isGone, type Gone, type KeyModifier } from "./daemon/protocol.ts";
 
 export interface BrowserOptions {
@@ -342,18 +343,6 @@ export function clickStep(
   if (previous[2] !== left || previous[3] !== top || previous[4] !== width || previous[5] !== height) return { kind: "retry" };
   return { kind: "click", x: left + width / 2, y: top + height / 2 };
 }
-
-/** What wrapView reads the time from and waits on. */
-export interface Clock {
-  now(): number;
-  setTimeout(fn: () => void, ms: number): unknown;
-  clearTimeout(timer: unknown): void;
-}
-export const REAL_CLOCK: Clock = {
-  now: () => Date.now(),
-  setTimeout: (fn, ms) => setTimeout(fn, ms),
-  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-};
 
 /** How long `close` waits, after leaving a persistent profile's page, for
  *  WebKit to commit localStorage: twice its 500 ms transaction window. */

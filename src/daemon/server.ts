@@ -14,8 +14,8 @@
 import { unlink } from "node:fs/promises";
 import { readFileSync, unlinkSync } from "node:fs";
 import pkg from "../../package.json";
-import { openBrowser, REAL_CLOCK, type ActPhase, type Browser, type Clock } from "../browser.ts";
-import { createSerializer, type Serializer } from "../serialize.ts";
+import { openBrowser, type ActPhase, type Browser } from "../browser.ts";
+import { createSerializer, REAL_CLOCK, type Clock, type Serializer } from "../serialize.ts";
 import { createGate, type Gate } from "./gate.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { lineReader } from "../socket-lines.ts";
