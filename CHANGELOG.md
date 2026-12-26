@@ -8,8 +8,8 @@ All notable changes to this project are documented here. This project follows
 ### Added
 
 - **`markdown <url>` reads a page without a session.** Reading one page took `open`, `markdown` and
-  `close`, and agents left out the `close`, so browsers stayed running for days. Now the browser runs
-  inside the command and ends with it, even when the command is killed.
+  `close`, and agents left out the `close`, so browsers stayed running for days. Now the browser belongs
+  to the command and ends with it, even when the command is killed.
 - **`snapshot` marks a ref another element covers with `[covered]`.** Under a full-page layer, such
   as an Akamai challenge iframe over a login form, the snapshot looked the same as the uncovered page,
   so an agent kept acting on controls it could not reach. Now each in-view ref whose centre is under

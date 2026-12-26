@@ -29,7 +29,7 @@ op read op://vault/app/password | bowser fill e4 --stdin   # prints: filled e4 (
 
 `bowser markdown` prints the page as Markdown (headings, text, lists, tables, links and code) without the refs and roles a snapshot carries. Use it to read a page, and `snapshot` when the agent needs refs to act on. When the page publishes its own Markdown, through a `rel="alternate"` link or as a claude.ai artifact's source, you get that text. `bowser markdown e12` converts one element.
 
-To read one page, give it the URL: `bowser markdown https://example.com`. It needs no `open` and no `close`: the browser runs inside the command and ends with it, even when the command is killed.
+To read one page, give it the URL: `bowser markdown https://example.com`. It needs no `open` and no `close`: the browser belongs to the command and ends with it, even when the command is killed.
 
 A prototype of the converter was measured on 7 pages in [#130](https://github.com/drakulavich/bowser/issues/130). On six of them its Markdown was 17% to 37% of the snapshot's size: Wikipedia's WebKit article went from 346 KB to 59 KB, and the Hacker News front page from 55 KB to 15 KB. A claude.ai artifact, which has little markup to strip, came out at 73%.
 

@@ -175,12 +175,12 @@ runOrSkip("e2e: markdown", () => {
   describe("markdown <url>, run as its own process", () => {
     const cli = (env: Record<string, string>, url: string) =>
       Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), "markdown", url], {
-        env: { ...process.env, ...env },
+        env: { ...process.env, FORCE_COLOR: "0", ...env },
         stdout: "pipe",
         stderr: "pipe",
       });
     const home = () => mkdtemp(join(tmp, "own-"));
-    /** Every process under `pid`: Bun's WebView host is its child. */
+    /** The processes `pid` started. */
     const children = async (pid: number) => {
       const out = await new Response(Bun.spawn(["pgrep", "-P", String(pid)], { stdout: "pipe" }).stdout).text();
       return out.split("\n").filter(Boolean).map(Number);
@@ -204,10 +204,11 @@ runOrSkip("e2e: markdown", () => {
     test("killed while the page loads, it takes its browser with it", async () => {
       const p = cli({ HOME: await home() }, `${base}/hang.html`);
       await hung.promise;
-      const browser = await children(p.pid);
-      expect(browser.length).toBeGreaterThan(0);
+      const [holder] = await children(p.pid);
+      const host = await children(holder!);
+      expect(host).toHaveLength(1);
       p.kill("SIGKILL");
-      expect(await waitFor(() => !browser.some(alive))).toBe(true);
+      expect(await waitFor(() => ![holder!, ...host].some(alive))).toBe(true);
     }, 60_000);
 
     test("a page stuck in a loop fails at the budget and exits 2", async () => {
@@ -532,6 +533,21 @@ runOrSkip("e2e: markdown", () => {
         else process.env.BOWSER_OP_TIMEOUT_MS = orig;
       }
     };
+
+    // As in `bowser mcp`, whose process goes on: closing the view alone left a looping page at 100% CPU.
+    test("markdown <url> in a process that lives on ends its browser, after a read and after a timeout", async () => {
+      const started = async () =>
+        (await new Response(Bun.spawn(["pgrep", "-P", String(process.pid), "-f", "own-browser-main"], { stdout: "pipe" }).stdout).text()).trim();
+      const own: CommandContext = { session: "default", json: false, command: "markdown" };
+      expect(await cmdMarkdown(own, `${base}/late.html`)).toBe("Rendered late");
+      expect(await waitFor(async () => (await started()) === "")).toBe(true);
+      await withBudget("1000", async () => {
+        const read = cmdMarkdown(own, "data:text/html,<script>for(;;);</script>");
+        expect(await waitFor(async () => (await started()) !== "")).toBe(true);
+        await expect(read).rejects.toThrow("'markdown' timed out after 1000ms");
+      });
+      expect(await waitFor(async () => (await started()) === "")).toBe(true);
+    }, 60_000);
     const clicks = async () => JSON.parse(await cmdEval(ctx, "JSON.stringify(window.clicks)"));
 
     test("the transcript, in 30-second paragraphs with one-line segments", async () => {

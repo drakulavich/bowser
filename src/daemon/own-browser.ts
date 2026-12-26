@@ -1,50 +1,65 @@
-// A browser inside the command's own process, for a command that needs no
-// session. The process owns it, so it ends with the command, a SIGKILL
-// included: there is no daemon to close and none to leave behind.
+// A browser for one command that needs no session, in a child process of its
+// own: killing that process is the only thing that ends a page stuck in a loop.
+// The child exits when the command does, a SIGKILL included, so there is
+// nothing to close and nothing to leave behind.
 
-import { openBrowser } from "../browser.ts";
 import { opTimeoutMs } from "../budget.ts";
-import { createSerializer } from "../serialize.ts";
 import { assertCanBrowse } from "./client.ts";
-import type { DaemonConnection, DaemonResponse, DialogReport, RequestParams, ResultOf, Op } from "./protocol.ts";
-import { createHandler, dispatch } from "./server.ts";
+import type { DaemonConnection, DaemonRequest, DaemonResponse, DialogReport, Op, RequestParams, ResultOf } from "./protocol.ts";
 
-export async function openOwnBrowser(command?: string): Promise<DaemonConnection> {
+export function openOwnBrowser(command?: string): DaemonConnection {
   assertCanBrowse();
-  const timeoutMs = opTimeoutMs();
+  const budget = opTimeoutMs();
   const start = Date.now();
-  const browser = await openBrowser();
-  const handle = createHandler(browser);
-  const serialize = createSerializer();
+  const pending = new Map<number, (res: DaemonResponse) => void>();
   const reported: DialogReport[] = [];
   let report = false;
-  let id = 0;
+  let nextId = 1;
+  let exited = false;
+  const gone = (id: number): DaemonResponse => ({ id, ok: false, error: "the browser process exited" });
+  const child = Bun.spawn([process.execPath, Bun.fileURLToPath(new URL("./own-browser-main.ts", import.meta.url))], {
+    // The live environment: Bun.spawn's default is the one this process started with.
+    env: { ...process.env },
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "inherit",
+    ipc: (res: DaemonResponse) => pending.get(res.id)?.(res),
+    onExit: () => {
+      exited = true;
+      for (const [id, settle] of pending) settle(gone(id));
+    },
+  });
   return {
     request<O extends Op>(...params: RequestParams<O>): Promise<ResultOf<O>> {
       const [op, args = []] = params;
+      const id = nextId++;
       return new Promise((resolve, reject) => {
-        const reply = (res: DaemonResponse) => {
+        const settle = (res: DaemonResponse) => {
+          pending.delete(id);
           if (res.dialogs) reported.push(...res.dialogs);
           if (res.ok) resolve(res.result);
           else reject(new Error(res.error));
         };
-        dispatch(
-          {
-            id: ++id,
-            op,
-            args,
-            ...(report && { report }),
-            ...(command !== undefined && { cmd: command }),
-            ...(timeoutMs > 0 && { budgetMs: timeoutMs - (Date.now() - start), budgetTotalMs: timeoutMs }),
-          },
-          { handle, serialize, timeoutMs, reply, timedOut: handle.timedOut, cancelAction: handle.cancelAction, phase: () => browser.phase },
-        );
+        if (exited) {
+          settle(gone(id));
+          return;
+        }
+        pending.set(id, settle);
+        const req: DaemonRequest = {
+          id,
+          op,
+          args,
+          ...(report && { report }),
+          ...(command !== undefined && { cmd: command }),
+          ...(budget > 0 && { budgetMs: budget - (Date.now() - start), budgetTotalMs: budget }),
+        };
+        child.send(req);
       });
     },
     dialogs: () => [...reported],
     reportDialogs: () => {
       report = true;
     },
-    close: () => void browser.close(),
+    close: () => child.kill("SIGKILL"),
   };
 }
