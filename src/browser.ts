@@ -27,6 +27,7 @@ import {
   hoverScript,
   keyCommandScript,
   keyWatchScript,
+  moveScript,
   readable,
   selectScript,
   setCheckedScript,
@@ -647,6 +648,16 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         phase = "idle";
       }
     },
+    /** Move to another fragment of the open page, as a click on a link to it would; false when `url` is not one.
+     *  WebKit reports no landing for that move, so a navigate() there never settles (#367, Bun 1.5.0). */
+    async toFragment(url: string): Promise<boolean> {
+      const to = URL.parse(url)?.href;
+      if (!to?.includes("#")) return false;
+      const at = await ask(READ_URL, timing.graceMs);
+      if (typeof at !== "string" || at === to || at.split("#")[0] !== to.split("#")[0]) return false;
+      await this.act(() => evaluate(moveScript(to)));
+      return true;
+    },
     /** Run `go`, a navigate(). WebKit answers it with the first landing
      *  after it: when it cancels a navigation still loading (a reload's, a
      *  page script's), that one's -999 rejects it while its own still loads
@@ -656,6 +667,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       const before = landed;
       const arrivedBefore = arrived;
       const origin = await ask(DOC_ID, BASELINE_READ_MS);
+      if (origin !== undefined && (await this.toFragment(url))) return;
       const leftKey = await ask(ENTRY_KEY, timing.graceMs);
       // The baseline read can outlast the budget: the command has been told it failed.
       if (actionCancelled) throw new Error("request timed out before the navigation was sent");

@@ -26,6 +26,7 @@ import {
   NAV_ARM,
   NAV_COUNT,
   NAV_DESTINATION,
+  READ_URL,
   selectScript,
   setCheckedScript,
   STOP_LOADING,
@@ -1518,6 +1519,33 @@ describe("navigate over a navigation still loading", () => {
     });
     await expect(wrapView(v, fast).navigate("nope")).rejects.toThrow("bad URL");
   });
+});
+
+// #367, measured on WebKit (Bun 1.5.0): a navigate() to another fragment of the open page never settles.
+describe("navigate to a fragment", () => {
+  const cases: [at: string, to: string, moved?: string][] = [
+    ["https://x/p", "https://x/p#b", "https://x/p#b"],
+    ["https://x/p#a", "https://x/p#", "https://x/p#"],
+    ["https://x/p#a", "https://X/p#é x", "https://x/p#%C3%A9%20x"],
+    ["https://x/p#a", "https://x/p#a"],
+    ["https://x/p#%C3%A9", "https://x/p#é"],
+    ["https://x/p#a", "https://x/p"],
+    ["https://x/p#a", "https://x/p?q#a"],
+  ];
+  for (const [at, to, moved] of cases) {
+    test(`from ${at} to ${to} ${moved ? "moves within the page" : "loads the page"}`, async () => {
+      const v = fakeView({
+        evaluate: async (expr) => {
+          v.calls.push(["evaluate", [expr]]);
+          return expr === DOC_ID ? "d1" : expr === READ_URL ? at : undefined;
+        },
+      });
+      await wrapView(v, fast).navigate(to);
+      expect(v.calls.filter(([op, [arg]]) => op === "navigate" || String(arg).includes("location.href ="))).toEqual([
+        moved ? ["evaluate", [`void (location.href = "${moved}")`]] : ["navigate", [to]],
+      ]);
+    });
+  }
 });
 
 // ET-13, measured on WebKit (Bun 1.4.4): navigate() answers whichever
