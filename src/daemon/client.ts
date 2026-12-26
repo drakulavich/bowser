@@ -186,6 +186,8 @@ export interface ConnectOptions {
   /** The `BOWSER_OP_TIMEOUT_MS` a daemon spawned now starts with: null for
    *  the default, absent for the caller's own. Only an upgrade restart sets it (#152). */
   daemonBudgetMs?: number | null;
+  /** The same for `BOWSER_IDLE_TIMEOUT_MS`, absent for the caller's own. */
+  daemonIdleMs?: number;
   /** The bowser version installed on disk now; a test fakes it. */
   installedVersion?: () => Promise<string | undefined>;
 }
@@ -368,7 +370,7 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // The Bun guard, for the same reason: the daemon would die unseen.
     const bunError = unsupportedBun(opts.runtime ?? { version: Bun.version, webView: typeof Bun.WebView === "function" });
     if (bunError) throw new UserError(bunError);
-    await spawnDaemon(session, opts.profile, opts.daemonBudgetMs);
+    await spawnDaemon(session, opts);
     // Poll until the socket is listening.
     const start = Date.now();
     while (Date.now() - start < 5000) {
@@ -401,7 +403,7 @@ export function daemonCommand(session: string): string[] {
   return [process.execPath, Bun.fileURLToPath(new URL("./main.ts", import.meta.url)), session];
 }
 
-async function spawnDaemon(session: string, profile?: string, budgetMs?: number | null): Promise<void> {
+async function spawnDaemon(session: string, { profile, daemonBudgetMs, daemonIdleMs }: ConnectOptions): Promise<void> {
   await ensureSessionDir(session);
   // Create the profile here, in the CLI, and only for a daemon about to be
   // spawned: no daemon runs, so there is no store conflict to refuse and
@@ -437,7 +439,7 @@ async function spawnDaemon(session: string, profile?: string, budgetMs?: number 
       // the OS environment block captured at *this* process's startup and ignores
       // runtime mutations of process.env — so a redirected HOME (set after launch,
       // e.g. by the e2e tests' beforeAll) would NOT reach the daemon.
-      env: daemonEnv(profile, budgetMs),
+      env: daemonEnv(profile, daemonBudgetMs, daemonIdleMs),
     });
     // Don't let the spawned daemon keep THIS process alive. Bun keeps the parent's
     // event loop open until a child exits — but the daemon runs forever (keepalive
@@ -462,11 +464,12 @@ export function daemonLogPath(session: string): string {
 
 /** The daemon's environment: ours, with the profile set or cleared so a stale
  *  value inherited from the caller never picks the store. */
-export function daemonEnv(profile: string | undefined, budgetMs?: number | null): Record<string, string | undefined> {
+export function daemonEnv(profile: string | undefined, budgetMs?: number | null, idleMs?: number): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env };
   if (profile) env[DAEMON_PROFILE_ENV] = profile;
   else delete env[DAEMON_PROFILE_ENV];
   if (typeof budgetMs === "number") env.BOWSER_OP_TIMEOUT_MS = String(budgetMs);
   else if (budgetMs === null) delete env.BOWSER_OP_TIMEOUT_MS;
+  if (idleMs !== undefined) env.BOWSER_IDLE_TIMEOUT_MS = String(idleMs);
   return env;
 }

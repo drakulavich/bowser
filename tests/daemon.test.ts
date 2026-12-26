@@ -45,9 +45,21 @@ describe("socketPath", () => {
 // line the identifier cannot read (say, the profile moved to argv after the
 // session) makes a live daemon look stale: a racing claim takes its session,
 // and `close` refuses to signal it. No other test spawns and then identifies.
-// #152: only an upgrade restart sets the new daemon's budget; every other
+// #152: only an upgrade restart sets the new daemon's budgets; every other
 // spawn passes the caller's environment through.
 describe("daemonEnv", () => {
+  test("sets or keeps BOWSER_IDLE_TIMEOUT_MS", () => {
+    const prev = process.env.BOWSER_IDLE_TIMEOUT_MS;
+    process.env.BOWSER_IDLE_TIMEOUT_MS = "200";
+    try {
+      expect(daemonEnv(undefined, null, 0).BOWSER_IDLE_TIMEOUT_MS).toBe("0");
+      expect(daemonEnv(undefined).BOWSER_IDLE_TIMEOUT_MS).toBe("200");
+    } finally {
+      if (prev === undefined) delete process.env.BOWSER_IDLE_TIMEOUT_MS;
+      else process.env.BOWSER_IDLE_TIMEOUT_MS = prev;
+    }
+  });
+
   test("sets, clears or keeps BOWSER_OP_TIMEOUT_MS", () => {
     const prev = process.env.BOWSER_OP_TIMEOUT_MS;
     process.env.BOWSER_OP_TIMEOUT_MS = "200";

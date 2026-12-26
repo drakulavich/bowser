@@ -58,6 +58,7 @@ export async function restartSession(ctx: CommandContext, err: OlderDaemon | Bro
         await cmdOpen({ ...ctx, notices: undefined, acks: undefined, json: false, command: "open" }, reloadAt, {
           ...(profile === null ? {} : { profile }),
           daemonBudgetMs: old?.budgetMs ?? null,
+          ...(old?.idleMs !== undefined && { daemonIdleMs: old.idleMs }),
         });
       } catch (err) {
         if (!reloadAt) throw err;
@@ -77,7 +78,7 @@ export async function restartSession(ctx: CommandContext, err: OlderDaemon | Bro
 /** The page the old daemon shows and its budget, or undefined when it does not
  *  answer within the health ping: `state` waits behind a busy daemon's op, at
  *  budget 0 for ever (ET-33, ET-30). */
-async function oldDaemonState(ctx: CommandContext, session: string): Promise<{ url: string; budgetMs?: number } | undefined> {
+async function oldDaemonState(ctx: CommandContext, session: string): Promise<{ url: string; budgetMs?: number; idleMs?: number } | undefined> {
   let c;
   try {
     c = await connector(ctx)(session, { spawn: false, anyVersion: true });
@@ -87,7 +88,11 @@ async function oldDaemonState(ctx: CommandContext, session: string): Promise<{ u
   try {
     const s: Partial<PageState> | undefined = await withTimeout(c.request("state"), HEALTH_PING_MS, "state");
     if (typeof s?.url !== "string") return undefined;
-    return typeof s.budgetMs === "number" ? { url: s.url, budgetMs: s.budgetMs } : { url: s.url };
+    return {
+      url: s.url,
+      ...(typeof s.budgetMs === "number" && { budgetMs: s.budgetMs }),
+      ...(typeof s.idleMs === "number" && { idleMs: s.idleMs }),
+    };
   } catch {
     return undefined;
   } finally {

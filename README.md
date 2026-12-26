@@ -261,7 +261,7 @@ bowser's scripts run in the page's own JavaScript world, and WebKit returns thei
 | Variable | Effect |
 | --- | --- |
 | `BOWSER_OP_TIMEOUT_MS` | Per-command timeout in milliseconds (default `30000`; `0` disables). See [Timeouts](#timeouts). |
-| `BOWSER_IDLE_TIMEOUT_MS` | A session with no command for this many milliseconds closes, as if its browser had exited (default `86400000`, 24 hours; `0` keeps it until `close`). Read when the session starts. |
+| `BOWSER_IDLE_TIMEOUT_MS` | A session with no command for this many milliseconds closes, as if its browser had exited (default `86400000`, 24 hours; `0` keeps it until `close`). Read when the session starts; an upgrade restart keeps it. |
 | `BOWSER_DAEMON_DEBUG` | `1` writes the output of a session daemon that this command starts to `~/.bowser/sessions/<session>/daemon.log`, for debugging a daemon that fails to start. `close` deletes it with the session directory. |
 
 ### Timeouts

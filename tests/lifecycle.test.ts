@@ -1274,6 +1274,11 @@ describe("#152: the restart keeps the session's page and budget", () => {
     expect(budgets(r.calls)).toEqual([0]);
   });
 
+  test("the new daemon gets the old one's idle time", async () => {
+    const r = await restart("idle-kept", { url: start, oldState: { url: start, title: "", idleMs: 0 } });
+    expect(r.calls.find((o) => o.reopen)?.daemonIdleMs).toBe(0);
+  });
+
   for (const command of ["open", "goto"]) {
     test(`ET-37: ${command} <url> as the first command loads only that URL`, async () => {
       const session = `et37-${command}`;
