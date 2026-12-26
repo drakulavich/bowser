@@ -284,7 +284,16 @@ const ROLE_NAME = String.raw`
     }
     return out.length ? out : null;
   };
-  const fromLabels = (labels, o) => [...labels]
+  // el.labels searches the whole document on every read, so a page of n controls paid n searches.
+  let labelMap;
+  const labelsOf = (el) => {
+    if (!labelMap) {
+      labelMap = new Map();
+      for (const l of document.querySelectorAll('label')) if (l.control) labelMap.set(l.control, [...(labelMap.get(l.control) || []), l]);
+    }
+    return labelMap.get(el) || [];
+  };
+  const fromLabels = (labels, o) => labels
     .map((l) => textAlt(l, { visited: o.visited, embedded: true, hiddenOk: nameHidden(l) }))
     .filter(Boolean).join(' ');
   const firstChildTagged = (el, tag) => {
@@ -343,19 +352,19 @@ const ROLE_NAME = String.raw`
       }
       if (tag === 'INPUT' && (el.type === 'file' || el.type === 'image')) {
         o.visited.add(el);
-        if (el.labels && el.labels.length && !o.labelledBy) return fromLabels(el.labels, o);
+        if (labelsOf(el).length && !o.labelledBy) return fromLabels(labelsOf(el), o);
         if (el.type === 'file') return 'Choose File';
         return (el.getAttribute('alt') || '').trim() ? el.getAttribute('alt') :
           (el.getAttribute('title') || '').trim() ? el.getAttribute('title') : 'Submit';
       }
       if (!labelledBy && (tag === 'BUTTON' || tag === 'OUTPUT')) {
         o.visited.add(el);
-        if (el.labels && el.labels.length) return fromLabels(el.labels, o);
+        if (labelsOf(el).length) return fromLabels(labelsOf(el), o);
         if (tag === 'OUTPUT') return el.getAttribute('title') || '';
       }
       if (!labelledBy && (tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'INPUT')) {
         o.visited.add(el);
-        if (el.labels && el.labels.length) return fromLabels(el.labels, o);
+        if (labelsOf(el).length) return fromLabels(labelsOf(el), o);
         const usePlaceholder = (tag === 'INPUT' && ['text', 'password', 'search', 'tel', 'email', 'url'].includes(el.type)) || tag === 'TEXTAREA';
         const title = el.getAttribute('title') || '';
         return !usePlaceholder || title ? title : (el.getAttribute('placeholder') || '');
@@ -485,7 +494,7 @@ export const SNAPSHOT_SCRIPT = String.raw`(() => {
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
     const top = document.elementFromPoint(x, y);
-    return !!top && !el.contains(top) && !top.contains(el) && !Array.prototype.some.call(el.labels || [], (l) => l.contains(top));
+    return !!top && !el.contains(top) && !top.contains(el) && !labelsOf(el).some((l) => l.contains(top));
   }
   const refs = [];
   function assignRef(n, el) {
