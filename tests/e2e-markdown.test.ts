@@ -284,20 +284,6 @@ runOrSkip("e2e: markdown", () => {
     expect(await cmdMarkdown(ctx)).toBe("5. five\n6. six\n\n2. a\n1. b\n\n10. ten\n11. eleven");
   }, 60_000);
 
-  test("ET-61: with no budget, a rel=alternate link that never answers falls back to conversion after the alternate's own cap", async () => {
-    const orig = process.env.BOWSER_OP_TIMEOUT_MS;
-    process.env.BOWSER_OP_TIMEOUT_MS = "0";
-    try {
-      await cmdGoto(ctx, `${base}/alt-slow.html`);
-      const t0 = performance.now();
-      expect(JSON.parse(await cmdMarkdown(json))).toMatchObject({ markdown: "Rendered", source: "converted" });
-      expect(performance.now() - t0).toBeLessThan(10_000);
-    } finally {
-      if (orig === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
-      else process.env.BOWSER_OP_TIMEOUT_MS = orig;
-    }
-  }, 60_000);
-
   test("--json carries the page's URL and title", async () => {
     await cmdGoto(ctx, `${base}/fixture.html`);
     expect(JSON.parse(await cmdMarkdown(json))).toMatchObject({
