@@ -8,7 +8,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A push to main must not cancel the one before: it may skip e2e, and the earlier change would go untested.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 # bowser drives WebKit through Bun.WebView, which exists only on macOS, so
