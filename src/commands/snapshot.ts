@@ -68,7 +68,7 @@ export async function cmdMarkdown(ctx: CommandContext, target?: string, opts: Ma
   const saved = target === undefined ? undefined : await loadRef(ctx.session, target);
   return withPageClient(ctx, async (c) => {
     const selector = saved && (await liveSelector(c, saved.target, { doc: saved.doc, scroll: false }));
-    return replyMarkdown(ctx, c, await readMarkdown(c, opts, sourceMs(opTimeoutMs()), selector), opts, target);
+    return replyMarkdown(ctx, c, await readMarkdown(c, opts, sourceMs(deadline()), selector), opts, target);
   });
 }
 
@@ -78,22 +78,20 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
     const s = `bowser -s=${ctx.session}`;
     throw new UserError(`usage: markdown <url> uses no session; to read it in '${ctx.session}', run '${s} goto <url>', then '${s} markdown'`);
   }
-  const start = Date.now();
-  const budget = opTimeoutMs();
   // Opening the page and every read of it share the command's one budget.
-  const readMs = () => sourceMs(budget && budget - (Date.now() - start));
+  const end = deadline();
   const connect = ctx.connect ?? (async () => (await import("../daemon/own-browser.ts")).openOwnBrowser(ctx.command));
   return withPageClient({ ...ctx, connect, notices: undefined }, async (c) => {
     await c.request("navigate", [url]);
     assertNavigated(url, (await c.request("state")).url);
-    let page = await readMarkdown(c, opts, readMs());
+    let page = await readMarkdown(c, opts, sourceMs(end));
     // Empty at `load`: the page renders later, piece by piece, and nobody can ask
     // again, so read on until its text stops changing.
-    const until = Date.now() + readMs();
+    const until = Date.now() + sourceMs(end);
     let settled = page.markdown !== "";
     while (!settled && Date.now() < until) {
       await Bun.sleep(Math.min(SETTLE_MS, until - Date.now()));
-      const next = await readMarkdown(c, opts, readMs());
+      const next = await readMarkdown(c, opts, sourceMs(end));
       settled = next.markdown !== "" && next.markdown === page.markdown;
       page = next;
     }
@@ -101,9 +99,14 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
   });
 }
 
-/** Half of what is left, so the page itself can still be read after it; `left` 0 is no limit. */
-function sourceMs(left: number): number {
-  return Math.min(ALTERNATE_MS, left ? Math.floor(left / 2) : ALTERNATE_MS);
+/** When the command's budget ends; no budget never does. */
+function deadline(): number {
+  return Date.now() + (opTimeoutMs() || Infinity);
+}
+
+/** Half of the time left, so the page itself can still be read after it. */
+function sourceMs(end: number): number {
+  return Math.max(1, Math.min(ALTERNATE_MS, Math.floor((end - Date.now()) / 2)));
 }
 
 interface MarkdownPage {

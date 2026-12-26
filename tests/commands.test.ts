@@ -2896,8 +2896,12 @@ describe("markdown <url>", () => {
       else process.env.BOWSER_OP_TIMEOUT_MS = budget;
     });
 
-    test("the wait for the page's own Markdown is half of what opening it left", async () => {
-      process.env.BOWSER_OP_TIMEOUT_MS = "1000";
+    test.each([
+      ["half of what opening it left", "1000", 2, 300],
+      ["over at once when opening it left nothing", "300", 1, 1],
+      ["5 s without a budget", "0", 5000, 5000],
+    ])("the wait for the page's own Markdown is %s", async (_, ms, least, most) => {
+      process.env.BOWSER_OP_TIMEOUT_MS = ms;
       const waits: number[] = [];
       const c = fakeClient({
         ...at,
@@ -2909,8 +2913,8 @@ describe("markdown <url>", () => {
       });
       await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
       expect(waits).toHaveLength(1);
-      expect(waits[0]).toBeGreaterThan(0);
-      expect(waits[0]).toBeLessThanOrEqual(300);
+      expect(waits[0]).toBeGreaterThanOrEqual(least);
+      expect(waits[0]).toBeLessThanOrEqual(most);
     });
 
     test("a page that stays empty is reported before the budget ends", async () => {
