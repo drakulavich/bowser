@@ -68,6 +68,23 @@ runOrSkip("e2e: an unreachable daemon does not survive close", () => {
     expect(existsSync(sessionDir(session))).toBe(false);
   }, 120_000);
 
+  test("a daemon no command has used for BOWSER_IDLE_TIMEOUT_MS exits; a command that runs longer is not cut off", async () => {
+    const idle = "orphan-idle";
+    process.env.BOWSER_IDLE_TIMEOUT_MS = "1500";
+    try {
+      await cmdOpen({ session: idle, json: true });
+      const pid = Number((await readFile(pidPath(idle), "utf8")).trim());
+      expect(await cmdEval({ session: idle, json: false }, "new Promise((r) => setTimeout(() => r('done'), 4000))")).toContain("done");
+      expect(alive(pid)).toBe(true);
+      for (let i = 0; i < 100 && alive(pid); i++) await Bun.sleep(50);
+      expect(alive(pid)).toBe(false);
+      await expect(cmdEval({ session: idle, json: false }, "1")).rejects.toThrow("run 'bowser open'");
+    } finally {
+      delete process.env.BOWSER_IDLE_TIMEOUT_MS;
+      await cmdClose({ session: idle, json: true }).catch(() => {});
+    }
+  }, 30_000);
+
   test("a daemon whose session dir is deleted exits (ET-58)", async () => {
     const gone = "orphan-dir";
     await cmdOpen({ session: gone, json: true });

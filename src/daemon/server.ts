@@ -17,7 +17,7 @@ import pkg from "../../package.json";
 import { openBrowser, REAL_CLOCK, type ActPhase, type Browser, type Clock } from "../browser.ts";
 import { createSerializer, type Serializer } from "../serialize.ts";
 import { createGate, type Gate } from "./gate.ts";
-import { opTimeoutMs } from "../budget.ts";
+import { idleTimeoutMs, opTimeoutMs } from "../budget.ts";
 import { lineReader } from "../socket-lines.ts";
 import { socketWriteAll, flushSocket } from "../socket-write.ts";
 import {
@@ -677,6 +677,9 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
   const serialize = createSerializer();
   const gate = createGate(timeoutMs);
   const mark: StuckMark = {};
+  const idleMs = idleTimeoutMs();
+  let connections = 0;
+  let lastUsed = Date.now();
 
   // Each connection's line reader lives on its socket's `data`, with the
   // object the gate knows it by.
@@ -687,6 +690,7 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
         socket.data.read(data);
       },
       open(socket) {
+        connections++;
         const conn = {};
         const closing = new Set<() => void>();
         const onClose = (fn: () => void) => {
@@ -728,6 +732,8 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
         };
       },
       close(socket) {
+        connections--;
+        lastUsed = Date.now();
         gate.leave(socket.data.conn);
         for (const fn of [...socket.data.closing]) fn();
       },
@@ -746,7 +752,8 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
 
   // Keep the process alive. Bun.WebView doesn't hold the loop open on its own.
   // It also ends a daemon whose pidfile no longer names it, as when its session
-  // dir is deleted: no command could find it again (ET-58).
+  // dir is deleted: no command could find it again (ET-58); and one that no
+  // command has used for idleMs.
   const keepalive = setInterval(() => {
     let holder: string;
     try {
@@ -755,7 +762,8 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
       if ((e as { code?: string }).code !== "ENOENT") return;
       holder = "";
     }
-    if (holder === String(process.pid)) return;
+    const idle = idleMs > 0 && connections === 0 && Date.now() - lastUsed >= idleMs;
+    if (holder === String(process.pid) && !idle) return;
     clearInterval(keepalive);
     // close() waits on a navigate that a page stuck in a loop never finishes.
     setTimeout(() => process.exit(0), ORPHAN_EXIT_MS);

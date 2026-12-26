@@ -14,6 +14,13 @@ All notable changes to this project are documented here. This project follows
   the actions make before they act, taken before any scroll: a ref under a sticky header on a scrolled
   page is marked too, and `click` still scrolls it clear and clicks it. (#113)
 
+### Changed
+
+- **A session no command has used for 24 hours closes on its own.** A forgotten session kept its daemon
+  and WebKit processes (60 to 200 MB) until a reboot. The next command answers that the browser exited
+  and to run `bowser open`; a `--persistent` profile keeps its data, any other session loses its page
+  and logins. `BOWSER_IDLE_TIMEOUT_MS` sets the time, and `0` turns it off.
+
 ### Fixed
 
 - **`markdown` right after an in-page navigation on YouTube reads the new video's transcript.** For about a
