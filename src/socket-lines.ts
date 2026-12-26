@@ -8,14 +8,16 @@
  *  `onLine` with each complete line, without its "\n". */
 export function lineReader(onLine: (line: string) => void): (chunk: Uint8Array) => void {
   const decoder = new TextDecoder();
-  let buf = "";
+  // Pieces of the unfinished line, joined once: searching the joined text again on every read is quadratic in its length.
+  let pieces: string[] = [];
   return (chunk) => {
-    buf += decoder.decode(chunk, { stream: true });
-    let idx: number;
-    while ((idx = buf.indexOf("\n")) !== -1) {
-      const line = buf.slice(0, idx);
-      buf = buf.slice(idx + 1);
+    const parts = decoder.decode(chunk, { stream: true }).split("\n");
+    const rest = parts.pop()!;
+    for (const part of parts) {
+      const line = pieces.join("") + part;
+      pieces = [];
       onLine(line);
     }
+    if (rest) pieces.push(rest);
   };
 }
