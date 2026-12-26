@@ -41,6 +41,8 @@ export interface PageState {
   /** The `BOWSER_OP_TIMEOUT_MS` the daemon read at start (0: none). An upgrade
    *  restart gives it to the new daemon; an older daemon leaves it out (#152). */
   budgetMs?: number;
+  /** The same for `BOWSER_IDLE_TIMEOUT_MS`. */
+  idleMs?: number;
 }
 
 /** A ref action refused because the page is not the document `doc` names (#111). */

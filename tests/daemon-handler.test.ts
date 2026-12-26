@@ -110,6 +110,7 @@ describe("createHandler", () => {
       ok: true,
       result: { url: "https://x/", title: "X", budgetMs: 45000 },
     });
+    expect(await createHandler(b, { idleMs: 0 })(req("state"))).toMatchObject({ result: { idleMs: 0 } });
     expect(await createHandler(b, { budgetMs: 0 })(req("state"))).toEqual({
       id: 7,
       ok: true,

@@ -34,7 +34,7 @@ Press a keyboard key, or a combination as in `playwright-cli`: `Shift+Tab`, `Met
 
 ## A session whose browser exited
 
-If a session's browser exits (it crashed, or was killed), every command but `open` and `close` fails with `session '<name>' is not open (its browser exited); run 'bowser open'` (exit 1), or gives the recorded `bowser open --persistent` / `bowser open --profile=<dir>` command when session state records a profile; paths are quoted when needed. State from an older bowser has no profile record, so bowser falls back to checking the default profile directory. This avoids quietly starting an empty browser. `bowser open` (with the same profile option again, when one was recorded) starts it anew; `bowser close` clears it. A session that never ran a browser still starts one on its first command.
+If a session's browser exits (it crashed, was killed, or had no command for 24 hours), every command but `open` and `close` fails with `session '<name>' is not open (its browser exited); run 'bowser open'` (exit 1), or gives the recorded `bowser open --persistent` / `bowser open --profile=<dir>` command when session state records a profile; paths are quoted when needed. State from an older bowser has no profile record, so bowser falls back to checking the default profile directory. This avoids quietly starting an empty browser. `bowser open` (with the same profile option again, when one was recorded) starts it anew; `bowser close` clears it. A session that never ran a browser still starts one on its first command.
 
 ## Dialogs
 

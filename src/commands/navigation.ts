@@ -60,6 +60,7 @@ export interface OpenOptions {
   profile?: string;
   /** Not a flag: the budget an upgrade restart gives the new daemon (#152). */
   daemonBudgetMs?: number | null;
+  daemonIdleMs?: number;
 }
 
 export async function cmdOpen(ctx: CommandContext, typed?: string, opts: OpenOptions = {}): Promise<string> {
@@ -105,7 +106,12 @@ export async function cmdOpen(ctx: CommandContext, typed?: string, opts: OpenOpt
       const text = url ? `opened ${state.url}  "${state.title}"` : `session '${ctx.session}' ready`;
       return replyPage(ctx, c, { ok: true, url: state.url, title: state.title }, text);
     },
-    { profile, reopen: true, ...(opts.daemonBudgetMs !== undefined && { daemonBudgetMs: opts.daemonBudgetMs }) },
+    {
+      profile,
+      reopen: true,
+      ...(opts.daemonBudgetMs !== undefined && { daemonBudgetMs: opts.daemonBudgetMs }),
+      ...(opts.daemonIdleMs !== undefined && { daemonIdleMs: opts.daemonIdleMs }),
+    },
   );
 }
 

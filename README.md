@@ -81,7 +81,7 @@ Each session runs one persistent browser process (spawned lazily on first comman
 
 If the page's web process crashes, WebKit relaunches it and reloads the page once. That reload looks like the page reloading itself, so bowser does not report it: page state is gone, and old refs fail with `not found in the current page snapshot`. If the process dies again, WebKit does not reload the page, and every page command fails with `the page crashed (its web process exited); run 'bowser reload' or 'bowser goto <url>'` (exit 2). bowser does not reload it for you; `reload`, `goto` or `open <url>` recover it.
 
-If a session's browser exits (it crashed, or was killed), every command but `open` and `close` fails with `session '<name>' is not open (its browser exited); run 'bowser open'` (exit 1). A session opened with `--persistent` or `--profile=<dir>` names that option in the command instead. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#a-session-whose-browser-exited).
+If a session's browser exits (it crashed, was killed, or had no command for 24 hours), every command but `open` and `close` fails with `session '<name>' is not open (its browser exited); run 'bowser open'` (exit 1). A session opened with `--persistent` or `--profile=<dir>` names that option in the command instead. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#a-session-whose-browser-exited).
 
 ### Multiple sessions
 
@@ -261,6 +261,7 @@ bowser's scripts run in the page's own JavaScript world, and WebKit returns thei
 | Variable | Effect |
 | --- | --- |
 | `BOWSER_OP_TIMEOUT_MS` | Per-command timeout in milliseconds (default `30000`; `0` disables). See [Timeouts](#timeouts). |
+| `BOWSER_IDLE_TIMEOUT_MS` | A session with no command for this many milliseconds closes, as if its browser had exited (default `86400000`, 24 hours; `0` keeps it until `close`). Read when the session starts; an upgrade restart keeps it. |
 | `BOWSER_DAEMON_DEBUG` | `1` writes the output of a session daemon that this command starts to `~/.bowser/sessions/<session>/daemon.log`, for debugging a daemon that fails to start. `close` deletes it with the session directory. |
 
 ### Timeouts
