@@ -31,7 +31,7 @@ const PAGE = `<!doctype html><title>Dialogs</title>
 <button onclick="out.textContent = 'prompt:' + prompt('name?', 'def')">Prompt</button>
 <button onclick="alert('hi'); out.textContent = 'alert:done'">Alert</button>
 <button onclick="confirm('one'); alert('two'); out.textContent = 'two:done'">Two</button>
-<button onclick="setTimeout(() => { out.textContent = 'later:' + confirm('later') }, 500)">Later</button>
+<button onclick="fetch('/signal').then(() => { out.textContent = 'later:' + confirm('later'); fetch('/fired') })">Later</button>
 <button onclick="if (confirm('Leave?')) location = '/?left=1'">Leave</button>
 <button onclick="setTimeout(() => { location = '/?keys=1' }, 300)">Self</button>
 <p id="out"></p>`;
@@ -70,6 +70,16 @@ run("e2e: dialogs", () => {
   let origHome: string | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
   let url: string;
+  // The page's own dialog between commands: it waits for /signal, so none opens inside the command that armed it.
+  let signal = Promise.withResolvers<void>();
+  let fired = Promise.withResolvers<void>();
+  const fire = async () => {
+    signal.resolve();
+    await fired.promise;
+    signal = Promise.withResolvers<void>();
+    fired = Promise.withResolvers<void>();
+  };
+  const ARM = "(fetch('/signal').then(() => { window.fired = confirm('timer'); fetch('/fired') }), 1)";
 
   beforeAll(async () => {
     origHome = process.env.HOME;
@@ -77,8 +87,10 @@ run("e2e: dialogs", () => {
     process.env.HOME = tmp;
     server = Bun.serve({
       port: 0,
-      fetch: (req) => {
+      fetch: async (req) => {
         const u = new URL(req.url);
+        if (u.pathname === "/signal") await signal.promise;
+        if (u.pathname === "/fired") fired.resolve();
         const pages: Record<string, string> = {
           "?keys=1": KEYS_PAGE,
           "?other=1": OTHER_PAGE,
@@ -181,7 +193,7 @@ run("e2e: dialogs", () => {
   test("a dialog a timer opens between commands waits for a command that prints it", async () => {
     await fresh();
     expect(await click("Later")).not.toContain("Modal state");
-    await Bun.sleep(1000);
+    await fire();
     // screenshot prints no dialogs, so it must not take the report.
     expect(await cmdScreenshot(ctx, { filename: join(tmp, "later.png") })).not.toContain("Modal state");
     const snap = await cmdSnapshot(ctx);
@@ -265,8 +277,8 @@ run("e2e: dialogs", () => {
   // P1 F23: a dialog a timer opens between commands is reported by the next
   // command even when that command leaves the document.
   const timer = async () => {
-    await cmdEval(ctx, "(setTimeout(() => { window.fired = confirm('timer') }, 200), 1)");
-    await Bun.sleep(1000);
+    await cmdEval(ctx, ARM);
+    await fire();
   };
   const TIMER = `### Modal state\n${line("confirm", "timer", HINT)}`;
 
@@ -305,8 +317,8 @@ run("e2e: dialogs", () => {
     try {
       await cmdOpen(own, `${url}?form=1`);
       await cmdEval(own, "(document.getElementById('q').focus(), 1)");
-      await cmdEval(own, "(setTimeout(() => { window.fired = confirm('timer') }, 200), 1)");
-      await Bun.sleep(1000);
+      await cmdEval(own, ARM);
+      await fire();
       expect(await cmdPress(own, "Enter")).toContain(TIMER);
       expect(await cmdEval(own, "location.pathname")).toBe("/two");
       const back = await cmdHistory(own, "back");
