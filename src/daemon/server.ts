@@ -50,6 +50,8 @@ export interface DaemonState {
   profile?: string;
   /** The budget the daemon read at start, which `state` reports (#152). */
   budgetMs?: number;
+  /** The idle time it read at start, which `state` reports. */
+  idleMs?: number;
 }
 
 /** Remove only this daemon's pidfile. A replacement can overwrite the path
@@ -492,6 +494,7 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
             title: await b.realTitle(),
             ...(state.profile ? { profile: state.profile } : {}),
             ...(state.budgetMs !== undefined ? { budgetMs: state.budgetMs } : {}),
+            ...(state.idleMs !== undefined ? { idleMs: state.idleMs } : {}),
           })
         : req.op === "dialog-answer"
           ? async (b: Browser, accept: boolean, text?: string): Promise<void> => {
@@ -672,18 +675,18 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
 
   const browser: Browser = await openBrowser({ profile });
   const timeoutMs = opTimeoutMs();
-  const state: DaemonState = profile ? { profile, budgetMs: timeoutMs } : { budgetMs: timeoutMs };
+  const idleMs = idleTimeoutMs();
+  const state: DaemonState = { ...(profile && { profile }), budgetMs: timeoutMs, idleMs };
   const handle = createHandler(browser, state);
   const serialize = createSerializer();
   const gate = createGate(timeoutMs);
   const mark: StuckMark = {};
-  const idleMs = idleTimeoutMs();
   let connections = 0;
   let lastUsed = Date.now();
 
   // Each connection's line reader lives on its socket's `data`, with the
   // object the gate knows it by.
-  Bun.listen<{ read: (chunk: Uint8Array) => void; conn: object; closing: Set<() => void> }>({
+  const listener = Bun.listen<{ read: (chunk: Uint8Array) => void; conn: object; closing: Set<() => void> }>({
     unix: sock,
     socket: {
       data(socket, data) {
@@ -765,6 +768,8 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
     const idle = idleMs > 0 && connections === 0 && Date.now() - lastUsed >= idleMs;
     if (holder === String(process.pid) && !idle) return;
     clearInterval(keepalive);
+    // A command must not reach the browser while it closes.
+    listener.stop();
     // close() waits on a navigate that a page stuck in a loop never finishes.
     setTimeout(() => process.exit(0), ORPHAN_EXIT_MS);
     browser

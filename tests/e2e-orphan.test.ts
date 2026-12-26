@@ -70,6 +70,7 @@ runOrSkip("e2e: an unreachable daemon does not survive close", () => {
 
   test("a daemon no command has used for BOWSER_IDLE_TIMEOUT_MS exits, counted from the last command", async () => {
     const idle = "orphan-idle";
+    const prev = process.env.BOWSER_IDLE_TIMEOUT_MS;
     process.env.BOWSER_IDLE_TIMEOUT_MS = "3000";
     try {
       await cmdOpen({ session: idle, json: true });
@@ -84,7 +85,24 @@ runOrSkip("e2e: an unreachable daemon does not survive close", () => {
       expect(alive(pid)).toBe(false);
       await expect(cmdEval({ session: idle, json: false }, "1")).rejects.toThrow("run 'bowser open'");
     } finally {
-      delete process.env.BOWSER_IDLE_TIMEOUT_MS;
+      if (prev === undefined) delete process.env.BOWSER_IDLE_TIMEOUT_MS;
+      else process.env.BOWSER_IDLE_TIMEOUT_MS = prev;
+      await cmdClose({ session: idle, json: true }).catch(() => {});
+    }
+  }, 30_000);
+
+  test("a daemon that closes for idleness takes no command while its browser closes", async () => {
+    const idle = "orphan-closing";
+    const prev = process.env.BOWSER_IDLE_TIMEOUT_MS;
+    process.env.BOWSER_IDLE_TIMEOUT_MS = "1000";
+    try {
+      await cmdOpen({ session: idle, json: true }, "about:blank", { persistent: true });
+      const pid = Number((await readFile(pidPath(idle), "utf8")).trim());
+      for (let i = 0; i < 1000 && alive(pid) && existsSync(socketPath(idle)); i++) await Bun.sleep(10);
+      expect({ alive: alive(pid), socket: existsSync(socketPath(idle)) }).toEqual({ alive: true, socket: false });
+    } finally {
+      if (prev === undefined) delete process.env.BOWSER_IDLE_TIMEOUT_MS;
+      else process.env.BOWSER_IDLE_TIMEOUT_MS = prev;
       await cmdClose({ session: idle, json: true }).catch(() => {});
     }
   }, 30_000);
