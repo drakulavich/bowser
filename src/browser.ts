@@ -5,6 +5,7 @@ import {
   CANCEL_PENDING_NAVIGATION,
   KEY_CODES,
   LEAVE_INITIAL_DOCUMENT,
+  LEAVE_KEEPING_ORIGIN,
   LANDED_PAGE,
   ENTRY_KEY,
   DOC_ID,
@@ -30,8 +31,10 @@ import {
   readable,
   selectScript,
   setCheckedScript,
+  storageFlushScript,
 } from "./page-scripts.ts";
-import { REAL_CLOCK, type Clock } from "./serialize.ts";
+import { REAL_CLOCK, sleep, withTimeout, type Clock } from "./serialize.ts";
+import { storageCommitState } from "./storage-commit.ts";
 import { GONE, isGone, type Gone, type KeyModifier } from "./daemon/protocol.ts";
 
 export interface BrowserOptions {
@@ -347,6 +350,11 @@ export function clickStep(
 /** How long `close` waits, after leaving a persistent profile's page, for
  *  WebKit to commit localStorage: twice its 500 ms transaction window. */
 const STORAGE_COMMIT_WAIT_MS = 1000;
+
+/** How long `close` tries to learn that nothing is uncommitted before it
+ *  waits STORAGE_COMMIT_WAIT_MS instead. */
+const STORAGE_FLUSH_MS = 250;
+const STORAGE_POLL_MS = 5;
 
 /** Bun turns a bare named key into a WebKit editing command that fires no
  *  keydown (F11, #168), so its macOS character goes as a raw key event. With a
@@ -800,6 +808,7 @@ export function wrapView(
   commitWaitMs = STORAGE_COMMIT_WAIT_MS,
   stalls?: StallKick,
   clock: Clock = REAL_CLOCK,
+  commitState = storageCommitState,
 ): Browser {
   let navigated: () => void = () => {};
   const stall = stallGuard(stalls, clock);
@@ -818,6 +827,31 @@ export function wrapView(
     return run;
   };
   const nav = navigationWatch(view, timing, () => navigated(), evaluate, clock);
+  /** Leaves the page, then waits until its writes are committed. False when it could not tell. */
+  const storageCommitted = async (dir: string): Promise<boolean> => {
+    let over = false;
+    const flush = async () => {
+      const url = await evaluate(LEAVE_KEEPING_ORIGIN);
+      if (typeof url !== "string") return false;
+      const flushed = storageFlushScript(url);
+      while (!over && (await evaluate(flushed)) !== true) await sleep(STORAGE_POLL_MS, clock);
+      return true;
+    };
+    try {
+      if (!(await withTimeout(flush(), STORAGE_FLUSH_MS, "storage flush", clock))) return false;
+    } catch {
+      return false;
+    } finally {
+      over = true;
+    }
+    const until = clock.now() + commitWaitMs;
+    for (;;) {
+      const state = commitState(dir);
+      if (state !== "pending") return state === "committed";
+      if (clock.now() >= until) return true;
+      await sleep(STORAGE_POLL_MS, clock);
+    }
+  };
   const otherDoc = async (doc: string | undefined) => doc != null && (await evaluate(docMatches(doc))) !== true;
   /** Inside act: poll until the target is actionable (see clickStep), in the waiting phase. Without `doc` the first sample's token is the expected one.
    *  With `guarded`, the wait also ends on the guard armed at that point; a refused guard goes on polling, and the next sample names a navigation. */
@@ -988,15 +1022,20 @@ export function wrapView(
       // (measured ~530 ms, also with the CPU saturated), and Bun force-kills
       // the browser when the daemon exits right after this. A write in the
       // last half second before `close` was lost (#61: 2 in 10 e2e runs
-      // under load). Leaving the page for about:blank stops new writes; it
-      // does not commit anything by itself, so close then waits out the
-      // window before closing the view.
+      // under load). Leaving the page stops new writes; it does not commit
+      // anything by itself.
       if (profile) {
         try {
           await nav.stopLoadLeft();
-          await guard(view.navigate("about:blank"));
         } catch {}
-        await Bun.sleep(commitWaitMs);
+        if (!(await storageCommitted(profile))) {
+          // A leave still loading would hold this navigation up.
+          await nav.ask(STOP_LOADING, timing.graceMs);
+          try {
+            await guard(view.navigate("about:blank"));
+          } catch {}
+          await sleep(commitWaitMs, clock);
+        }
       }
       // Bun.WebView implements Symbol.asyncDispose; calling close() is the
       // explicit form.

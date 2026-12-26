@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { CommandContext } from "../src/commands/context.ts";
-import { cmdClose, cmdOpen, type OpenOptions } from "../src/commands/navigation.ts";
+import { cmdClose, cmdGoto, cmdOpen, type OpenOptions } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
 import { sessionDir } from "../src/state.ts";
 
@@ -21,13 +21,14 @@ const runOrSkip = E2E ? describe : describe.skip;
 // A persistent cookie (max-age): a session cookie is not restored by design.
 const WRITE = `(localStorage.setItem('k', 'v'), document.cookie = 'c=1; max-age=3600', 'written')`;
 const READ = `JSON.stringify({ ls: localStorage.getItem('k'), cookie: document.cookie })`;
+const WRITES_WHEN_LEFT = `<script>addEventListener("pagehide", () => localStorage.setItem("left", "yes"))</script>`;
 
 runOrSkip("e2e: persistent profile survives close", () => {
   let tmp: string;
   let origHome: string | undefined;
   let server: ReturnType<typeof Bun.serve>;
   let page: string;
-  const sessions = ["e2e-persist", "e2e-ephemeral", "e2e-profile"];
+  const sessions = ["e2e-persist", "e2e-ephemeral", "e2e-profile", "e2e-persist-idle", "e2e-persist-leave"];
 
   beforeAll(async () => {
     origHome = process.env.HOME;
@@ -36,8 +37,8 @@ runOrSkip("e2e: persistent profile survives close", () => {
     // A real http origin: data: URLs have no localStorage and no cookies.
     server = Bun.serve({
       port: 0,
-      fetch: () =>
-        new Response("<html><head><title>Persist</title></head><body>p</body></html>", {
+      fetch: (req) =>
+        new Response(new URL(req.url).pathname === "/writes-when-left" ? WRITES_WHEN_LEFT : "<html><head><title>Persist</title></head><body>p</body></html>", {
           headers: { "content-type": "text/html; charset=utf-8" },
         }),
     });
@@ -89,5 +90,30 @@ runOrSkip("e2e: persistent profile survives close", () => {
     expect(got).toEqual({ ls: "v", cookie: "c=1" });
     expect(readdirSync(dir).length).toBeGreaterThan(0);
     expect(existsSync(join(tmp, ".bowser", "profiles", "e2e-profile"))).toBe(false);
+  }, 60_000);
+
+  // Close waits a full second whenever it cannot read WebKit's databases, so
+  // this fails when a macOS update moves them or changes how it locks them.
+  test("close does not wait out the commit window when nothing is uncommitted", async () => {
+    const ctx: CommandContext = { session: "e2e-persist-idle", json: true };
+    await cmdOpen(ctx, page, { persistent: true });
+    await cmdEval(ctx, WRITE);
+    await Bun.sleep(1000);
+    const start = performance.now();
+    await cmdClose(ctx);
+    expect(performance.now() - start).toBeLessThan(900);
+  }, 60_000);
+
+  test("the first localStorage write of an origin, made as close leaves the page, is kept", async () => {
+    const ctx: CommandContext = { session: "e2e-persist-leave", json: true };
+    // Another origin's database is open and committed, so only the page's own is in question.
+    await cmdOpen(ctx, page.replace("localhost", "127.0.0.1"), { persistent: true });
+    await cmdEval(ctx, WRITE);
+    await Bun.sleep(1000);
+    await cmdGoto(ctx, `${page}writes-when-left`);
+    await cmdClose(ctx);
+    await cmdOpen(ctx, page, { persistent: true });
+    expect(JSON.parse(await cmdEval(ctx, "localStorage.getItem('left')")).result).toBe("yes");
+    await cmdClose(ctx);
   }, 60_000);
 });

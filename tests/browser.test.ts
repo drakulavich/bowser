@@ -21,6 +21,7 @@ import {
   docMatches,
   hoverRead,
   hoverScript,
+  LEAVE_KEEPING_ORIGIN,
   LOAD_STATE,
   MUTE_MEDIA,
   NAV_ARM,
@@ -29,6 +30,7 @@ import {
   selectScript,
   setCheckedScript,
   STOP_LOADING,
+  storageFlushScript,
   TYPE_TARGET_FOCUSED,
   TYPE_TARGET_MARK,
 } from "../src/page-scripts.ts";
@@ -548,34 +550,57 @@ describe("wrapView click", () => {
 });
 
 describe("wrapView close", () => {
-  test("with a persistent profile, close leaves the page first so its storage is written", async () => {
-    const v = fakeView();
+  const LEFT = "blob:https://x/1";
+  type State = "committed" | "pending" | "unknown";
+  /** Closes a view with a persistent profile; `states` is what each look at the profile's databases finds. */
+  async function closePersistent(waitMs: number, states: State[], evaluate?: (expr: string) => Promise<unknown>) {
+    const v = fakeView({
+      evaluate: evaluate ?? (async (expr) => (expr === LEAVE_KEEPING_ORIGIN ? LEFT : expr === storageFlushScript(LEFT) ? true : undefined)),
+    });
     v.close = () => {
       v.calls.push(["close", []]);
     };
-    await wrapView(v, undefined, "/p", 0).close();
-    expect(v.calls).toEqual([
-      ["navigate", ["about:blank"]],
-      ["close", []],
-    ]);
-  });
+    const start = Date.now();
+    await wrapView(v, undefined, "/p", waitMs, undefined, undefined, () => states.shift() ?? "unknown").close();
+    return { calls: v.calls, ms: Date.now() - start, unread: states };
+  }
 
   // #61: WebKit commits localStorage 500 ms after a write, and Bun kills the
   // browser at exit, so a write made just before close was lost unless close
   // outlasted that window after the page was left.
-  test("with a persistent profile, close waits out the storage commit window after leaving the page", async () => {
-    let left = 0;
-    let closed = 0;
-    const v = fakeView({
-      navigate: async () => {
-        left = Date.now();
-      },
-    });
-    v.close = () => {
-      closed = Date.now();
-    };
-    await wrapView(v, undefined, "/p", 150).close();
-    expect(closed - left).toBeGreaterThanOrEqual(150);
+  test("with a persistent profile, close waits until the databases are committed, and no longer", async () => {
+    const { calls, ms, unread } = await closePersistent(5000, ["pending", "pending", "committed", "pending"]);
+    expect(calls).toEqual([["close", []]]);
+    expect(unread).toEqual(["pending"]);
+    expect(ms).toBeLessThan(2000);
+  });
+
+  test("with a persistent profile, close stops waiting for a commit at the end of the window", async () => {
+    const { calls, ms } = await closePersistent(150, Array<State>(1000).fill("pending"));
+    expect(calls).toEqual([["close", []]]);
+    expect(ms).toBeGreaterThanOrEqual(150);
+  });
+
+  test("with a persistent profile, close waits out the whole window when the databases cannot be read", async () => {
+    const { calls, ms } = await closePersistent(150, ["unknown"]);
+    expect(calls).toEqual([
+      ["navigate", ["about:blank"]],
+      ["close", []],
+    ]);
+    expect(ms).toBeGreaterThanOrEqual(150);
+  });
+
+  test.each([
+    ["never answers", () => new Promise<unknown>(() => {})],
+    ["refuses", () => Promise.reject(new Error("SecurityError"))],
+  ])("with a persistent profile, close waits out the whole window when the page %s", async (_name, evaluate) => {
+    const { calls, ms, unread } = await closePersistent(150, ["committed"], evaluate);
+    expect(calls).toEqual([
+      ["navigate", ["about:blank"]],
+      ["close", []],
+    ]);
+    expect(unread).toEqual(["committed"]);
+    expect(ms).toBeGreaterThanOrEqual(150);
   });
 
   test("an ephemeral view just closes", async () => {
@@ -2473,7 +2498,7 @@ describe("navigate caps its wait for load (ET-52)", () => {
     expect(v.url).toBe("https://x/prev");
   });
 
-  test("close on a profile session stops the load before it leaves for about:blank", async () => {
+  test("close on a profile session stops the load before it leaves the page", async () => {
     const clock = manualClock();
     const { v } = hangingLoad(clock);
     const b = wrapView(v, fast, "/tmp/profile", 0, undefined, clock);
@@ -2482,6 +2507,8 @@ describe("navigate caps its wait for load (ET-52)", () => {
     void b.close();
     await clock.settledAt(new Promise((r) => clock.setTimeout(() => r(undefined), 100)));
     expect(after(v, skip)).toEqual([
+      ["evaluate", [STOP_LOADING]],
+      ["evaluate", [LEAVE_KEEPING_ORIGIN]],
       ["evaluate", [STOP_LOADING]],
       ["navigate", ["about:blank"]],
     ]);

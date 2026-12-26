@@ -914,6 +914,13 @@ export const CLICK_GUARD_RESULT = `(() => {
 export const ENTRY_KEY = "globalThis.navigation?.currentEntry?.key";
 export const LANDED_PAGE = `[location.href, document.referrer, ${ENTRY_KEY}]`;
 export const STOP_LOADING = "window.stop()";
+/** Leaves the page for an empty document of the same origin, and returns its URL. */
+export const LEAVE_KEEPING_ORIGIN = `(() => { const url = URL.createObjectURL(new Blob([""], { type: "text/html" })); location.replace(url); return url; })()`;
+/** In the document at `url`: opens the origin's localStorage database, if it has one, and answers after every storage
+ *  message sent before this one: WebKit handles localStorage and IndexedDB on one serial queue. */
+export function storageFlushScript(url: string): string {
+  return `location.href === ${JSON.stringify(url)} && (localStorage.length, indexedDB.databases().then(() => true))`;
+}
 export const NAV_DESTINATION = "window[Symbol.for('bowser.nav')]?.url";
 
 /** `type` with a newline (#243): remembers the focused element and answers
