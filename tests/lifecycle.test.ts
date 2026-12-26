@@ -31,6 +31,7 @@ const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
 const PING = 1000; // HEALTH_PING_MS
 const POLL = 50; // how often a command looks at a held restart lock
+const DEADLINE = 2300; // a 300 ms budget + CLIENT_MARGIN_MS
 
 let tmp: string;
 let origHome: string | undefined;
@@ -715,8 +716,8 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
         settled = true;
       });
       expect(await waitFor(() => d.ops.includes("evaluate"))).toBe(true);
-      // 300 + CLIENT_MARGIN_MS = 2300; the margin added twice would be 4300.
-      await clock.advance(2299);
+      await clock.parked(DEADLINE);
+      await clock.advance(DEADLINE - 1);
       expect(settled).toBe(false);
       await clock.advance(1);
       expect(await result).toEqual({ stderr: `bowser: ${notAnswering(session)}`, code: 2 });
@@ -733,6 +734,7 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
     );
     try {
       const late = withBudget("300", () => failure(["eval", "1", "-s", session], { clock }));
+      await clock.parked(DEADLINE);
       await clock.parked(1300);
       await clock.advance(1300);
       expect(await late).toEqual({
@@ -787,8 +789,10 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
         call(1);
         call(2);
         expect(await waitFor(() => d.ops.includes("evaluate"))).toBe(true);
-        await clock.advance(2300);
+        await clock.parked(DEADLINE);
+        await clock.advance(DEADLINE);
         expect(await waitFor(() => d.ops.filter((op) => op === "ping").length === 2)).toBe(true);
+        await clock.parked(PING);
         await clock.advance(PING);
         await server.idle();
       });
@@ -797,7 +801,7 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
         expect(res.result.isError).toBe(true);
         expect(res.result.content[0]!.text).toBe(notAnswering(session));
       }
-      expect(answered.map((a) => a.at)).toEqual([2300, 2300 + PING]);
+      expect(answered.map((a) => a.at)).toEqual([DEADLINE, DEADLINE + PING]);
     } finally {
       d.stop();
     }
@@ -1307,6 +1311,8 @@ describe("#152: the restart keeps the session's page and budget", () => {
     const r = await withBudget("0", () =>
       restart("et33-busy", { url: start, oldState: SILENT }, clock, async (old) => {
         expect(await waitFor(() => old.ops.includes("state"))).toBe(true);
+        // No waiting: a later connect parks a ping of its own.
+        await clock.parked(PING, 0);
         await clock.advance(PING);
       }),
     );
