@@ -836,7 +836,7 @@ const slow = { graceMs: 1_000, settleMs: 2_000 };
 /** The calls without the mute script each landing runs. */
 const withoutMute = (calls: Calls): Calls => calls.filter(([n, a]) => !(n === "evaluate" && a[0] === MUTE_MEDIA));
 /** The calls an action made, without the watch's own page reads. */
-const own = (calls: Calls): Calls => withoutMute(calls).filter(([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT)));
+const own = (calls: Calls): Calls => withoutMute(calls).filter(([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT || a[0] === DOC_ID)));
 
 describe("wrapView mute (#227)", () => {
   test("each landing mutes the page's media", async () => {
@@ -2762,5 +2762,180 @@ describe("a ref action on another document than its snapshot's does nothing (#11
       ["click", ["#a"]],
       ["type", ["hi"]],
     ]);
+  });
+});
+
+// The same cap on reload. WebKit reports nothing when a second reload replaces
+// one whose document has committed, so without the cap no landing ended the wait.
+describe("reload caps its wait for load as navigate does", () => {
+  /** A committed page whose reload is answered after 50 ms with a new document
+   *  that never fires load, unless `loadAt`. view.loading stays false throughout and
+   *  window.stop() lands a -999 only while the load runs, as on WebKit (Bun 1.5.0). */
+  function hangingReload(clock: ReturnType<typeof manualClock>, opts: { loadAt?: number } = {}) {
+    const page = { doc: 1, state: "complete" };
+    let running = false;
+    const v = fakeView({
+      reload: async () => {
+        v.calls.push(["reload", []]);
+        running = true;
+        clock.setTimeout(() => {
+          page.doc++;
+          page.state = "interactive";
+        }, 50);
+        if (opts.loadAt !== undefined)
+          clock.setTimeout(() => {
+            running = false;
+            v.land("https://x/");
+          }, opts.loadAt);
+      },
+      evaluate: async (expr) => {
+        v.calls.push(["evaluate", [expr]]);
+        if (expr === DOC_ID) return page.doc;
+        if (expr === LOAD_STATE) return [page.doc, page.state];
+        if (expr === STOP_LOADING && running) {
+          running = false;
+          clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+        }
+        return undefined;
+      },
+    });
+    return v;
+  }
+  const count = (v: Fake, expr: string) => v.calls.filter(([n, a]) => n === "evaluate" && a[0] === expr).length;
+
+  test("answers 5 s after the new document is parsed, with no navigation left pending", async () => {
+    const clock = manualClock();
+    const b = onClock(hangingReload(clock), fast, clock);
+    const at = await clock.fulfilledAt(b.reload(), 8000);
+    // Parsed at the first read after 50 ms (100), capped one read past 5100.
+    expect(at).toBeGreaterThanOrEqual(5100);
+    expect(at).toBeLessThan(5300);
+    expect(b.navigationPending).toBe(false);
+    expect(b.phase).toBe("idle");
+  });
+
+  test("the next action stops the load first and waits for its own navigation, not the stop's -999", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    v.click = async (s) => {
+      v.calls.push(["click", [s]]);
+      clock.setTimeout(() => v.land("https://x/next"), 30);
+    };
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 8000);
+    const skip = v.calls.length;
+    const start = clock.now();
+    const done = await clock.fulfilledAt(b.click("#l", undefined, "fake-doc"));
+    const sent = v.calls.slice(skip).filter(([n, a]) => n === "click" || a[0] === STOP_LOADING);
+    expect(sent).toEqual([
+      ["evaluate", [STOP_LOADING]],
+      ["click", ["#l"]],
+    ]);
+    expect(done - start).toBeGreaterThanOrEqual(35);
+    expect(v.url).toBe("https://x/next");
+  });
+
+  test("a load that finished after the cap is not stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock, { loadAt: 6000 });
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 5900);
+    await clock.advance(1000);
+    const reads = count(v, NAV_COUNT);
+    await clock.advance(1000);
+    expect(count(v, NAV_COUNT)).toBe(reads);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(0);
+  });
+
+  // A crashed page fails every read (F34), and reload is how it comes back.
+  test("a page that fails every read is still reloaded, and its landing awaited", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock, { loadAt: 3000 });
+    v.evaluate = async () => {
+      throw new Error("JavaScript execution returned a result of an unsupported type");
+    };
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).reload(), 8000)).toBe(3000);
+  });
+
+  test("a capped reload that cancelled an earlier navigation is still stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const { reload } = v;
+    v.reload = async () => {
+      await reload();
+      v.onNavigationFailed?.(new Error(CANCELLED));
+    };
+    const b = onClock(v, fast, clock);
+    expect(await clock.fulfilledAt(b.reload(), 8000)).toBeGreaterThanOrEqual(5100);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(1);
+  });
+
+  test("a load that finished during the cap's last read is not stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const evaluate = v.evaluate;
+    let landed = false;
+    v.evaluate = async (expr) => {
+      const answer = await evaluate(expr);
+      if (expr === LOAD_STATE && clock.now() >= 5100 && !landed) {
+        landed = true;
+        v.land("https://x/");
+      }
+      return answer;
+    };
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 8000);
+    expect(landed).toBe(true);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(0);
+  });
+
+  test("a page that answers after 1 s delays the reload by the grace alone, and is still capped", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const { evaluate, reload } = v;
+    let sentAt: number | undefined;
+    v.evaluate = async (expr) => {
+      const answer = await evaluate(expr);
+      if (clock.now() < 1000) await new Promise<void>((r) => clock.setTimeout(r, 1000 - clock.now()));
+      return answer;
+    };
+    v.reload = () => {
+      sentAt = clock.now();
+      return reload();
+    };
+    const at = await clock.fulfilledAt(onClock(v, fast, clock).reload(), 8000);
+    expect(sentAt).toBe(40);
+    // Parsed at the first read after 1000, capped one read past 6000.
+    expect(at).toBeGreaterThanOrEqual(6000);
+    expect(at).toBeLessThan(6300);
+  });
+
+  test("a landing after the cap is not read as a pending navigation", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 8000);
+    const reads = count(v, NAV_COUNT);
+    v.onNavigationFailed?.(new Error(CANCELLED));
+    await clock.advance(100);
+    expect(count(v, NAV_COUNT)).toBe(reads);
+    expect(b.navigationPending).toBe(false);
+  });
+
+  test("a reload whose document is never parsed ends once interrupt() has replaced it, though neither lands", async () => {
+    const clock = manualClock();
+    const v = fakeView({ reload: async () => {} });
+    const b = onClock(v, fast, clock);
+    const reloaded = b.reload();
+    await clock.advance(1000);
+    expect(b.phase).toBe("awaiting-navigation");
+    const freed = b.interrupt();
+    await clock.fulfilledAt(reloaded, 3000);
+    await clock.fulfilledAt(freed);
+    expect(await freed).toBe(false);
+    expect(b.phase).toBe("idle");
   });
 });
