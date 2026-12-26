@@ -79,7 +79,7 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
     throw new UserError(`usage: markdown <url> uses no session; to read it in '${ctx.session}', run '${s} goto <url>', then '${s} markdown'`);
   }
   const connect = ctx.connect ?? (async () => (await import("../daemon/own-browser.ts")).openOwnBrowser(ctx.command));
-  return withPageClient({ ...ctx, connect, restart: undefined, notices: undefined }, async (c) => {
+  return withPageClient({ ...ctx, connect, notices: undefined }, async (c) => {
     await c.request("navigate", [url]);
     assertNavigated(url, (await c.request("state")).url);
     let page = await readMarkdown(c, opts);
