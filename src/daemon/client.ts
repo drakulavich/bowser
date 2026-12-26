@@ -163,7 +163,7 @@ export class DaemonClient implements DaemonConnection {
  *  on the daemon's urgent lane, so even a busy one replies immediately. */
 export const HEALTH_PING_MS = 1000;
 
-const CLIENT_MARGIN_MS = 2000;
+export const CLIENT_MARGIN_MS = 2000;
 
 /** How a command reaches its daemon. `spawn: false` refuses to start one;
  *  `profile` is the persistent store a daemon spawned now opens with (a
@@ -327,6 +327,13 @@ function unsupportedBun(runtime: BunRuntime): string | undefined {
   return `bowser requires Bun ${floor} (found ${runtime.version})`;
 }
 
+/** The one check that a browser can run here: macOS, and a Bun with WebView. */
+export function assertCanBrowse(opts: Pick<ConnectOptions, "platform" | "runtime"> = {}): void {
+  if ((opts.platform ?? process.platform) !== "darwin") throw new UserError(REQUIRES_MACOS);
+  const bunError = unsupportedBun(opts.runtime ?? { version: Bun.version, webView: typeof Bun.WebView === "function" });
+  if (bunError) throw new UserError(bunError);
+}
+
 /** The environment variable that carries the profile to a spawned daemon.
  *  Env rather than argv: `looksLikeOurDaemon` identifies a daemon by its last
  *  two argv words. */
@@ -365,13 +372,10 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // Before the spawn guards: a daemon under a name too long for this HOME
     // would die claiming its pidfile, seen only as "did not start in time" (F35).
     checkNewSessionName(session);
-    // The one platform check. The daemon opens its WebView before it opens its
-    // socket, so off macOS it would die unseen, and the caller would get only
-    // the "did not start in time" timeout below. Refuse with the real reason.
-    if ((opts.platform ?? process.platform) !== "darwin") throw new UserError(REQUIRES_MACOS);
-    // The Bun guard, for the same reason: the daemon would die unseen.
-    const bunError = unsupportedBun(opts.runtime ?? { version: Bun.version, webView: typeof Bun.WebView === "function" });
-    if (bunError) throw new UserError(bunError);
+    // The daemon opens its WebView before it opens its socket, so where none
+    // can run it would die unseen, and the caller would get only the "did not
+    // start in time" timeout below. Refuse with the real reason.
+    assertCanBrowse(opts);
     await spawnDaemon(session, opts.profile, opts.daemonBudgetMs);
     // Poll until the socket is listening.
     const start = clock.now();

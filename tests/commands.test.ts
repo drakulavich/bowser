@@ -2855,6 +2855,97 @@ describe("markdown --link-text (#134)", () => {
   });
 });
 
+describe("markdown <url>", () => {
+  const page = (markdown: string) => ({ markdown, source: "converted", url: "https://example.com/a", title: "A" });
+  const at = { state: () => ({ url: "https://example.com/a", title: "A" }) };
+
+  test("opens the URL, a scheme added, and saves no session", async () => {
+    const c = fakeClient({ ...at, evaluate: () => page("# Read") });
+    const session = "default";
+    await rm(sessionDir(session), { recursive: true, force: true });
+    expect(await cmdMarkdown({ session, json: false, connect: async () => c }, "example.com/a")).toBe("# Read");
+    expect(c.calls[0]).toEqual(["navigate", ["https://example.com/a"]]);
+    expect(existsSync(sessionDir(session))).toBe(false);
+  });
+
+  test("a page still empty after load is read until its text stops changing", async () => {
+    const reads = ["", "Loading", "# Done", "# Done", "# Too late"];
+    const c = fakeClient({ ...at, evaluate: () => page(reads.shift()!) });
+    expect(await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a")).toBe("# Done");
+    expect(reads).toEqual(["# Too late"]);
+  });
+
+  test("a transcript that failed to load is not read again, at once or after an empty read", async () => {
+    const failed = { ...page(""), source: "transcript", failed: true };
+    for (const before of [[], [page("")]]) {
+      const reads = [...before, failed, page("# Read again")];
+      const c = fakeClient({ ...at, evaluate: () => reads.shift()! });
+      const read = cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      await expect(read).rejects.toThrow("markdown: the transcript of https://example.com/a did not load within 5000ms");
+      expect(reads).toEqual([page("# Read again")]);
+    }
+  });
+
+  describe("under a short budget", () => {
+    let budget: string | undefined;
+    beforeEach(() => {
+      budget = process.env.BOWSER_OP_TIMEOUT_MS;
+    });
+    afterEach(() => {
+      if (budget === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
+      else process.env.BOWSER_OP_TIMEOUT_MS = budget;
+    });
+
+    test.each([
+      ["half of what opening it left", "1000", 2, 300],
+      ["over at once when opening it left nothing", "300", 1, 1],
+      ["5 s without a budget", "0", 5000, 5000],
+    ])("the wait for the page's own Markdown is %s", async (_, ms, least, most) => {
+      process.env.BOWSER_OP_TIMEOUT_MS = ms;
+      const waits: number[] = [];
+      const c = fakeClient({
+        ...at,
+        navigate: () => Bun.sleep(400),
+        evaluate: (script: string) => {
+          waits.push(Number(/AbortSignal\.timeout\((\d+)\)/.exec(script)?.[1]));
+          return page("# Read");
+        },
+      });
+      await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      expect(waits).toHaveLength(1);
+      expect(waits[0]).toBeGreaterThanOrEqual(least);
+      expect(waits[0]).toBeLessThanOrEqual(most);
+    });
+
+    test("a page that stays empty is reported before the budget ends", async () => {
+      process.env.BOWSER_OP_TIMEOUT_MS = "500";
+      let lastRead = 0;
+      const start = Date.now();
+      const c = fakeClient({
+        ...at,
+        evaluate: () => {
+          lastRead = Date.now() - start;
+          return page("");
+        },
+      });
+      const out = await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      expect(out).toBe('markdown: the page has no text ("A", https://example.com/a)');
+      expect(lastRead).toBeGreaterThan(200);
+      expect(lastRead).toBeLessThan(450);
+    });
+  });
+
+  test("with -s it is refused, since the page would lack that session's logins", async () => {
+    const c = fakeClient({});
+    const err = await cmdMarkdown({ session: "app", json: false, connect: async () => c }, "https://example.com").catch((e: unknown) => e);
+    expect(reportFailure(err)).toEqual({
+      stderr: "bowser: usage: markdown <url> uses no session; to read it in 'app', run 'bowser -s=app goto <url>', then 'bowser -s=app markdown'",
+      code: 1,
+    });
+    expect(c.calls).toEqual([]);
+  });
+});
+
 describe("wait-for (#114)", () => {
   const USAGE = "usage: bowser wait-for --url <part> or bowser wait-for --text <text>";
 
