@@ -40,6 +40,23 @@ const CSS_PATH = String.raw`
     return 'html > ' + chain(el);
   }`;
 
+/** An expression for the element querySelector(selector) answers. WebKit matches a cssPath chain in time quadratic in the
+ *  siblings, so a chain is walked child by child; what the walk does not take or find goes to querySelector. */
+export function find(selector: string): string {
+  return String.raw`((selector) => {
+  let el = selector.startsWith('html > ') ? document.documentElement : null;
+  for (const step of el ? selector.slice(7).split(' > ') : []) {
+    const m = /^([a-z][a-z0-9-]*):nth-of-type\((\d+)\)$/.exec(step);
+    const seen = {};
+    let c = m && el.firstElementChild;
+    while (c && !(c.tagName.toLowerCase() === m[1] && (seen[c.tagName] = (seen[c.tagName] || 0) + 1) === Number(m[2]))) c = c.nextElementSibling;
+    if (!c) return document.querySelector(selector);
+    el = c;
+  }
+  return el ?? document.querySelector(selector);
+})(${JSON.stringify(selector)})`;
+}
+
 // The rule behind the snapshot's [disabled], inlined into ROLE_NAME so
 // `click`/`check`/`uncheck` refuse exactly what the snapshot marks (spec F20): a natively disabled control (a disabled
 // <fieldset> included, except in its first legend), or aria-disabled="true"
@@ -829,7 +846,7 @@ export function clickPollScript(selector: string, pointer: boolean): string {
     requestAnimationFrame(tick);
   }
   const doc = window[Symbol.for('bowser.aria-refs')]?.doc ?? null;
-  const el = document.querySelector(${JSON.stringify(selector)});
+  const el = ${find(selector)};
   if (!el) return [doc, c.f];
   const r = el.getBoundingClientRect();
   if (!(r.width > 0 && r.height > 0) || !el.checkVisibility() || getComputedStyle(el).visibility !== 'visible') return [doc, c.f];
@@ -847,7 +864,7 @@ export function armClickGuard(selector: string, doc: unknown, x: number, y: numb
   window[k]?.stop();
   delete window[k];
   if ((window[Symbol.for('bowser.aria-refs')]?.doc ?? null) !== ${JSON.stringify(doc)}) return false;
-  const el = document.querySelector(${JSON.stringify(selector)});
+  const el = ${find(selector)};
   const hit = document.elementFromPoint(${x}, ${y});
   if (!el || !hit || !el.contains(hit)) return false;
   const events = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
@@ -948,7 +965,7 @@ const docGuard = (doc: string | undefined, refused = "{ gone: true }"): string =
 export function hoverScript(selector: string, doc?: string): string {
   return `(() => {
         ${docGuard(doc)}
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const el = ${find(selector)};
         if (!el) throw new Error('hover: element not found');
         const r = el.getBoundingClientRect();
         const x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -992,7 +1009,7 @@ export function hoverRead(last: boolean): string {
 export function selectScript(selector: string, value: string, doc?: string): string {
   return `(() => {
         ${docGuard(doc)}
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const el = ${find(selector)};
         if (!el) throw new Error('select: element not found');
         const want = ${JSON.stringify(value)};
         const opt = Array.from(el.options).find((o) => o.value === want || o.label === want);
@@ -1015,7 +1032,7 @@ export function selectScript(selector: string, value: string, doc?: string): str
 export function setCheckedScript(selector: string, checked: boolean, doc?: string): string {
   return `(() => {
         ${docGuard(doc)}
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const el = ${find(selector)};
         if (!el) throw new Error('check: element not found');
         const input = el instanceof HTMLInputElement;
         const aria = () => el.getAttribute('aria-checked');
@@ -1050,7 +1067,7 @@ export type FillOutcome = "type" | "set" | "disabled" | "readonly" | "nan" | "re
  *    which editors that re-render from their own state (Lexical) apply too.
  *  The only value read is a date-like input's, never a password field's. */
 export function fillScript(selector: string, value: string, doc?: string): string {
-  return `(() => { ${docGuard(doc, "{ outcome: 'gone' }")} const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
+  return `(() => { ${docGuard(doc, "{ outcome: 'gone' }")} const el = ${find(selector)}; if (!el) return null;
     const type = el instanceof HTMLInputElement ? el.type : '';
     if (el.matches(':disabled')) return { outcome: 'disabled', type };
     if (el.readOnly === true) return { outcome: 'readonly', type };
@@ -1347,10 +1364,7 @@ export function markdownScript(selector?: string, fetchMs?: number, linkText = f
     } catch {}
   }`
       : "";
-  const nodes =
-    selector === undefined
-      ? `(document.querySelector('main, [role=main]') || document.body).childNodes`
-      : `[document.querySelector(${JSON.stringify(selector)})]`;
+  const nodes = selector === undefined ? `(document.querySelector('main, [role=main]') || document.body).childNodes` : `[${find(selector)}]`;
   return String.raw`(async () => {
   const result = await (async () => {${own}
   const linkText = ${linkText};

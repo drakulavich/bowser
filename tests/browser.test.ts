@@ -104,7 +104,7 @@ function fakeView(over: Partial<Fake> = {}, { clickable = true, doc = "fake-doc"
         const inner = evaluate;
         return (expr: string) => {
           if (arming(expr)) return Promise.resolve(true);
-          const poll = /Symbol\.for\('bowser\.frames'\)[^]*?document\.querySelector\((".*")\);\n/.exec(expr);
+          const poll = /Symbol\.for\('bowser\.frames'\)[^]*?const el = [^]*?\}\)\((".*")\);\n/.exec(expr);
           if (!poll) return inner(expr);
           const selector = JSON.parse(poll[1]!) as string;
           let i = polled.findIndex((p) => p.selector === selector);
