@@ -68,7 +68,7 @@ export async function cmdMarkdown(ctx: CommandContext, target?: string, opts: Ma
   const saved = target === undefined ? undefined : await loadRef(ctx.session, target);
   return withPageClient(ctx, async (c) => {
     const selector = saved && (await liveSelector(c, saved.target, { doc: saved.doc, scroll: false }));
-    return replyMarkdown(ctx, c, await readMarkdown(c, opts, selector), opts, target);
+    return replyMarkdown(ctx, c, await readMarkdown(c, opts, sourceMs(opTimeoutMs()), selector), opts, target);
   });
 }
 
@@ -78,18 +78,22 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
     const s = `bowser -s=${ctx.session}`;
     throw new UserError(`usage: markdown <url> uses no session; to read it in '${ctx.session}', run '${s} goto <url>', then '${s} markdown'`);
   }
+  const start = Date.now();
+  const budget = opTimeoutMs();
+  // Opening the page and every read of it share the command's one budget.
+  const readMs = () => sourceMs(budget && budget - (Date.now() - start));
   const connect = ctx.connect ?? (async () => (await import("../daemon/own-browser.ts")).openOwnBrowser(ctx.command));
   return withPageClient({ ...ctx, connect, notices: undefined }, async (c) => {
     await c.request("navigate", [url]);
     assertNavigated(url, (await c.request("state")).url);
-    let page = await readMarkdown(c, opts);
+    let page = await readMarkdown(c, opts, readMs());
     // Empty at `load`: the page renders later, piece by piece, and nobody can ask
     // again, so read on until its text stops changing.
-    const until = Date.now() + sourceMs();
+    const until = Date.now() + readMs();
     let settled = page.markdown !== "";
-    while (!settled && !page.failed && Date.now() < until) {
-      await Bun.sleep(SETTLE_MS);
-      const next = await readMarkdown(c, opts);
+    while (!settled && Date.now() < until) {
+      await Bun.sleep(Math.min(SETTLE_MS, until - Date.now()));
+      const next = await readMarkdown(c, opts, readMs());
       settled = next.markdown !== "" && next.markdown === page.markdown;
       page = next;
     }
@@ -97,9 +101,9 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
   });
 }
 
-function sourceMs(): number {
-  const budget = opTimeoutMs();
-  return Math.min(ALTERNATE_MS, budget ? Math.floor(budget / 2) : ALTERNATE_MS);
+/** Half of what is left, so the page itself can still be read after it; `left` 0 is no limit. */
+function sourceMs(left: number): number {
+  return Math.min(ALTERNATE_MS, left ? Math.floor(left / 2) : ALTERNATE_MS);
 }
 
 interface MarkdownPage {
@@ -110,13 +114,14 @@ interface MarkdownPage {
   failed?: boolean;
 }
 
-async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, selector?: string): Promise<MarkdownPage> {
-  return (await c.request("evaluate", [markdownScript(selector, sourceMs(), opts.linkText)])) as MarkdownPage;
+async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, ms: number, selector?: string): Promise<MarkdownPage> {
+  const page = (await c.request("evaluate", [markdownScript(selector, ms, opts.linkText)])) as MarkdownPage;
+  if (page.failed) throw new Error(`markdown: the transcript of ${page.url} did not load within ${ms}ms`);
+  return page;
 }
 
 async function replyMarkdown(ctx: CommandContext, c: DaemonConnection, page: MarkdownPage, opts: MarkdownOptions, ref?: string): Promise<string> {
-  const { markdown, source, url, title, failed } = page;
-  if (failed) throw new Error(`markdown: the transcript of ${url} did not load within ${sourceMs()}ms`);
+  const { markdown, source, url, title } = page;
   const empty = `markdown: ${ref === undefined ? "the page" : `ref '${ref}'`} has no text (${JSON.stringify(title)}, ${url})`;
   if (opts.filename) {
     const abs = resolve(opts.filename);

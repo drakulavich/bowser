@@ -2891,6 +2891,51 @@ describe("markdown <url>", () => {
     }
   });
 
+  describe("under a short budget", () => {
+    let budget: string | undefined;
+    beforeEach(() => {
+      budget = process.env.BOWSER_OP_TIMEOUT_MS;
+    });
+    afterEach(() => {
+      if (budget === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
+      else process.env.BOWSER_OP_TIMEOUT_MS = budget;
+    });
+
+    test("the wait for the page's own Markdown is half of what opening it left", async () => {
+      process.env.BOWSER_OP_TIMEOUT_MS = "1000";
+      const waits: number[] = [];
+      const c = fakeClient({
+        ...at,
+        navigate: () => Bun.sleep(400),
+        evaluate: (script: string) => {
+          waits.push(Number(/AbortSignal\.timeout\((\d+)\)/.exec(script)?.[1]));
+          return page("# Read");
+        },
+      });
+      await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      expect(waits).toHaveLength(1);
+      expect(waits[0]).toBeGreaterThan(0);
+      expect(waits[0]).toBeLessThanOrEqual(300);
+    });
+
+    test("a page that stays empty is reported before the budget ends", async () => {
+      process.env.BOWSER_OP_TIMEOUT_MS = "500";
+      let lastRead = 0;
+      const start = Date.now();
+      const c = fakeClient({
+        ...at,
+        evaluate: () => {
+          lastRead = Date.now() - start;
+          return page("");
+        },
+      });
+      const out = await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      expect(out).toBe('markdown: the page has no text ("A", https://example.com/a)');
+      expect(lastRead).toBeGreaterThan(200);
+      expect(lastRead).toBeLessThan(450);
+    });
+  });
+
   test("with -s it is refused, since the page would lack that session's logins", async () => {
     const c = fakeClient({});
     const err = await cmdMarkdown({ session: "app", json: false, connect: async () => c }, "https://example.com").catch((e: unknown) => e);
