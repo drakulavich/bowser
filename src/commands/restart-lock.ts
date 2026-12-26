@@ -5,6 +5,7 @@ import { closeSync, fstatSync, openSync, readFileSync, renameSync, unlinkSync, w
 import { join } from "node:path";
 import { opTimeoutMs } from "../budget.ts";
 import { claimSession, isAlive, isBowser } from "../daemon/pidfile.ts";
+import { REAL_CLOCK, sleep, type Clock } from "../serialize.ts";
 import { sessionDir } from "../state.ts";
 import { UserError } from "../errors.ts";
 
@@ -27,10 +28,10 @@ export function beingRestarted(session: string): UserError {
 /** Claims the session's lock, waiting while a live bowser process holds it, up to the op
  *  budget (no deadline at 0). False when the session directory is gone or the
  *  lock is corrupt. */
-export async function claimRestartLock(session: string, claim = claimSession): Promise<boolean> {
+export async function claimRestartLock(session: string, claim = claimSession, clock: Clock = REAL_CLOCK): Promise<boolean> {
   const lock = lockPath(session);
   const budget = opTimeoutMs();
-  const deadline = budget ? Date.now() + budget : Infinity;
+  const deadline = budget ? clock.now() + budget : Infinity;
   for (;;) {
     try {
       if (await claim(lock, session, undefined, async (pid) => isBowser(pid))) return true;
@@ -45,8 +46,8 @@ export async function claimRestartLock(session: string, claim = claimSession): P
     }
     // claimSession leaves a corrupt lock for `close`, which removes the directory.
     if (corrupt(lock)) return false;
-    if (Date.now() > deadline) throw beingRestarted(session);
-    await Bun.sleep(50);
+    if (clock.now() > deadline) throw beingRestarted(session);
+    await sleep(50, clock);
   }
 }
 

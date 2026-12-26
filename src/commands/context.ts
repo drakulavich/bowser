@@ -5,6 +5,7 @@ import type { FlagSpec } from "../cli/parser.ts";
 import { BrowserExited, browserExited, connectOrSpawn, NoDaemon, OlderDaemon, type ConnectOptions } from "../daemon/client.ts";
 import { isGone, type DaemonConnection, type DialogReport, type Gone, type PageState } from "../daemon/protocol.ts";
 import { resolveRefScript } from "../page-scripts.ts";
+import type { Clock } from "../serialize.ts";
 import { loadState, resolveRef, saveState, statePath, type Ref, type SessionState } from "../state.ts";
 import { markDelivered, otherHolder, readNotice } from "./restart-lock.ts";
 import { UserError } from "../errors.ts";
@@ -28,6 +29,8 @@ export interface CommandContext {
   acks?: (() => void)[];
   /** Set by `bowser mcp`: its start time, and per session the mtime of the last notice it printed (#261). */
   restarts?: { since: number; seen: Map<string, number> };
+  /** The real clock unless a test fakes it. */
+  clock?: Clock;
   // Injected by `run`: restart.ts imports navigation.ts, which imports this module.
   restart?: (ctx: CommandContext, err: OlderDaemon | BrowserExited) => Promise<boolean>;
 }
@@ -68,7 +71,8 @@ export async function readStdin(stdin: { isTTY?: boolean } = process.stdin, read
 }
 
 export function connector(ctx: CommandContext): (session: string, opts?: ConnectOptions) => Promise<DaemonConnection> {
-  return ctx.connect ?? connectOrSpawn;
+  const connect = ctx.connect ?? connectOrSpawn;
+  return ctx.clock ? (session, opts) => connect(session, { ...opts, clock: ctx.clock }) : connect;
 }
 
 export async function withClient<T>(ctx: CommandContext, fn: (c: DaemonConnection) => Promise<T>, opts: ConnectOptions = {}): Promise<T> {

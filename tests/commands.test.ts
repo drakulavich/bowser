@@ -30,7 +30,7 @@ import {
   cmdSessionStorageSet,
 } from "../src/commands/web-storage.ts";
 import { ensureSessionDir, maxSessionNameLength, saveState, loadState, sessionDir, sessionsRoot } from "../src/state.ts";
-import { daemonPids, killDaemons, waitFor } from "./helpers/daemons.ts";
+import { holdSession, killDaemons } from "./helpers/daemons.ts";
 import { longHome } from "./helpers/long-home.ts";
 import { fakeClient } from "./helpers/fake-client.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
@@ -1009,12 +1009,7 @@ describe("list", () => {
     beforeEach(async () => {
       await seedSessions();
       await ensureSessionDir(mute);
-      holder = Bun.spawn([process.execPath, "-e", "setInterval(()=>{},1e9)", "/x/src/daemon/main.ts", mute], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      });
-      await waitFor(async () => (await daemonPids(mute)).includes(holder!.pid));
+      holder = await holdSession(mute);
       await Bun.write(pidPath(mute), String(holder.pid));
     });
     afterEach(async () => {
