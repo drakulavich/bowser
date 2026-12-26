@@ -86,8 +86,8 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
     // Empty at `load`: the page renders later, piece by piece, and nobody can ask
     // again, so read on until its text stops changing.
     const until = Date.now() + sourceMs();
-    let settled = page.markdown !== "" || page.failed;
-    while (!settled && Date.now() < until) {
+    let settled = page.markdown !== "";
+    while (!settled && !page.failed && Date.now() < until) {
       await Bun.sleep(SETTLE_MS);
       const next = await readMarkdown(c, opts);
       settled = next.markdown !== "" && next.markdown === page.markdown;

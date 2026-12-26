@@ -2880,6 +2880,17 @@ describe("markdown <url>", () => {
     expect(reads).toEqual(["# Too late"]);
   });
 
+  test("a transcript that failed to load is not read again, at once or after an empty read", async () => {
+    const failed = { ...page(""), source: "transcript", failed: true };
+    for (const before of [[], [page("")]]) {
+      const reads = [...before, failed, page("# Read again")];
+      const c = fakeClient({ ...at, evaluate: () => reads.shift()! });
+      const read = cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      await expect(read).rejects.toThrow("markdown: the transcript of https://example.com/a did not load within 5000ms");
+      expect(reads).toEqual([page("# Read again")]);
+    }
+  });
+
   test("with -s it is refused, since the page would lack that session's logins", async () => {
     const c = fakeClient({});
     const err = await cmdMarkdown({ session: "app", json: false, connect: async () => c }, "https://example.com").catch((e: unknown) => e);
