@@ -561,7 +561,6 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       return await Promise.race([ended, cap]);
     } finally {
       load.over = true;
-      ended.catch(() => {});
     }
   };
   /** Whether navigate() landed on its own page (ET-13): WebKit answers it

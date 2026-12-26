@@ -2848,6 +2848,16 @@ describe("reload caps its wait for load as navigate does", () => {
     expect(count(v, STOP_LOADING)).toBe(0);
   });
 
+  // A crashed page fails every read (F34), and reload is how it comes back.
+  test("a page that fails every read is still reloaded, and its landing awaited", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock, { loadAt: 3000 });
+    v.evaluate = async () => {
+      throw new Error("JavaScript execution returned a result of an unsupported type");
+    };
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).reload(), 8000)).toBe(3000);
+  });
+
   test("a capped reload that cancelled an earlier navigation is still stopped by the next command", async () => {
     const clock = manualClock();
     const v = hangingReload(clock);
