@@ -363,7 +363,7 @@ describe("connectOrSpawn after the session's browser exited (F28)", () => {
     });
 
     test("open names close once its new daemon finds the session held", async () => {
-      const session = "unreachable-open";
+      const session = `unreach-${process.pid}`;
       const holder = await unreachable(session);
       try {
         const clock = manualClock();
