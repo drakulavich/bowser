@@ -1,11 +1,12 @@
 // wrapView() against a fake view.
 import { describe, expect, test } from "bun:test";
-import { clickStep, wrapView, type ClickSample, type Clock, type NavTiming, type ViewLike } from "../src/browser.ts";
+import { clickStep, wrapView, type ClickSample, type NavTiming, type ViewLike } from "../src/browser.ts";
 import { GONE } from "../src/daemon/protocol.ts";
 import { ACTS, createHandler, dispatch } from "../src/daemon/server.ts";
 import { createSerializer } from "../src/serialize.ts";
 import type { Op } from "../src/daemon/protocol.ts";
 import { waitFor } from "./helpers/daemons.ts";
+import type { Clock } from "../src/serialize.ts";
 import { manualClock } from "./helpers/manual-clock.ts";
 import {
   CANCEL_PENDING_NAVIGATION,
