@@ -488,8 +488,8 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
   /** Whether more navigations started since NAV_ARM than landed since:
    *  `started` is the page's count, plus the action's own for a reload. */
   const unfinished = (started: number): boolean => started > landed - armedAt;
-  /** Wait up to `capMs` for the pending navigation to land. */
-  const follow = async (capMs: number): Promise<void> => {
+  /** Wait up to `capMs`, and until `load` is over, for the pending navigation to land. */
+  const follow = async (capMs: number, load?: LoadWatch): Promise<void> => {
     phase = "awaiting-navigation";
     onNavigation();
     pendingAt = landed;
@@ -499,7 +499,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
     const began = clock.now();
     let base = landed;
     const baseArrived = arrived;
-    while (clock.now() - began < capMs) {
+    while (!load?.over && clock.now() - began < capMs) {
       if (arrived !== baseArrived) return;
       if (landed !== base) {
         // setTimeout treats Infinity as 1 ms.
@@ -586,13 +586,14 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
     }
   };
   let loadWatch: LoadWatch | undefined;
-  let loadLeft = false;
-  /** Stop the load a capped navigate left running, and wait for its -999 to
+  /** Whether the load a capped wait left behind is still running. */
+  let loadLeft: (() => boolean) | undefined;
+  /** Stop the load a capped wait left running, and wait for its -999 to
    *  land: otherwise it lands inside the next command's own wait (ET-52). */
   const stopLoadLeft = async (): Promise<void> => {
-    if (!loadLeft) return;
-    loadLeft = false;
-    if (!view.loading) return;
+    const running = loadLeft?.();
+    loadLeft = undefined;
+    if (!running) return;
     const before = landed;
     await ask(STOP_LOADING, timing.graceMs);
     await settle(before, () => true);
@@ -631,8 +632,9 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
     },
     /** Run `action` and wait for a navigation it started; see above.
      *  Answers what the action answered. An action that always `navigates`
-     *  waits for its landing with no grace or settle cap, and fails with
-     *  that landing's failure unless it is a -999, as navigate does (#123).
+     *  waits for its landing with no grace or settle cap, only navigate's
+     *  load cap, and fails with that landing's failure unless it is a -999,
+     *  as navigate does (#123).
      *  A `history` action waits as a click does, and fails the same way when
      *  the page it goes to fails to load (#127). */
     async act<T>(action: () => Promise<T>, kind: "acts" | "navigates" | "history" = "acts"): Promise<T> {
@@ -644,6 +646,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         // action the full settleMs. The page flag is cleared for the same reason.
         const wasLoading = view.loading;
         await ask(NAV_ARM, timing.graceMs);
+        const origin = kind === "navigates" ? await ask(DOC_ID, BASELINE_READ_MS) : undefined;
         if (actionCancelled) throw new Error("request timed out before the action was sent");
         const landedBefore = landed;
         const arrivedBefore = arrived;
@@ -655,7 +658,12 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         // failure is the reload's own (measured, Bun 1.4.2).
         const ended = arrived !== arrivedBefore || (landed !== landedBefore && !cancelled(failure));
         if (kind !== "navigates") await awaitNavigation(before, wasLoading);
-        else if (!ended) await follow(Infinity);
+        else if (!ended && (await landingOrCap(origin, (load) => follow(Infinity, load)))) {
+          pendingAt = undefined;
+          const at = landed;
+          // view.loading stays false for a reload (#116).
+          loadLeft = () => landed === at;
+        }
         if (kind !== "acts" && arrived === arrivedBefore && landed !== landedBefore && failure && !cancelled(failure)) throw failure;
         return result;
       } finally {
@@ -691,7 +699,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         }
         if (!(await ownLanding(url, leaving, leftKey, load))) throw replacedBy();
       });
-      if (capped) loadLeft = true;
+      if (capped) loadLeft = () => view.loading;
     },
     stopLoadLeft,
     /** Reload the committed page, or leave the initial document, to free a
