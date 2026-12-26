@@ -23,7 +23,7 @@ import type { CommandContext } from "../src/commands/context.ts";
 import { cmdClick, cmdFill } from "../src/commands/interaction.ts";
 import { cmdClose, cmdGoto, cmdOpen } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
-import { cmdSnapshot } from "../src/commands/snapshot.ts";
+import { cmdMarkdown, cmdSnapshot } from "../src/commands/snapshot.ts";
 import { loadState } from "../src/state.ts";
 import { waitFor } from "./helpers/daemons.ts";
 
@@ -563,4 +563,15 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
     },
     openTimeout(30_000, 60_000),
   );
+
+  test("markdown <url> fails and ends its browser process when that process stops answering", async () => {
+    process.env.BOWSER_OP_TIMEOUT_MS = "1000";
+    const browser = async () =>
+      Number(await new Response(Bun.spawn(["pgrep", "-P", String(process.pid), "-f", "own-browser-main"], { stdout: "pipe" }).stdout).text());
+    const read = timed(() => cmdMarkdown({ session: "default", json: false }, `${base}/never`));
+    expect(await waitFor(async () => (await browser()) > 0)).toBe(true);
+    process.kill(await browser(), "SIGSTOP");
+    expect((await read).error).toBe("the browser did not answer within 1000ms");
+    expect(await waitFor(async () => (await browser()) === 0)).toBe(true);
+  }, 30_000);
 });

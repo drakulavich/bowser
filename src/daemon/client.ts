@@ -162,7 +162,7 @@ export class DaemonClient implements DaemonConnection {
  *  on the daemon's urgent lane, so even a busy one replies immediately. */
 export const HEALTH_PING_MS = 1000;
 
-const CLIENT_MARGIN_MS = 2000;
+export const CLIENT_MARGIN_MS = 2000;
 
 /** How a command reaches its daemon. `spawn: false` refuses to start one;
  *  `profile` is the persistent store a daemon spawned now opens with (a

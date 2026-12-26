@@ -4,7 +4,7 @@
 // nothing to close and nothing to leave behind.
 
 import { opTimeoutMs } from "../budget.ts";
-import { assertCanBrowse } from "./client.ts";
+import { assertCanBrowse, CLIENT_MARGIN_MS } from "./client.ts";
 import type { DaemonConnection, DaemonRequest, DaemonResponse, DialogReport, Op, RequestParams, ResultOf } from "./protocol.ts";
 
 export function openOwnBrowser(command?: string): DaemonConnection {
@@ -16,7 +16,8 @@ export function openOwnBrowser(command?: string): DaemonConnection {
   let report = false;
   let nextId = 1;
   let exited = false;
-  const gone = (id: number): DaemonResponse => ({ id, ok: false, error: "the browser process exited" });
+  let why = "the browser process exited";
+  const gone = (id: number): DaemonResponse => ({ id, ok: false, error: why });
   const child = Bun.spawn([process.execPath, Bun.fileURLToPath(new URL("./own-browser-main.ts", import.meta.url))], {
     // The live environment: Bun.spawn's default is the one this process started with.
     env: { ...process.env },
@@ -26,9 +27,17 @@ export function openOwnBrowser(command?: string): DaemonConnection {
     ipc: (res: DaemonResponse) => pending.get(res.id)?.(res),
     onExit: () => {
       exited = true;
+      clearTimeout(timer);
       for (const [id, settle] of pending) settle(gone(id));
     },
   });
+  // The child times its own requests; this ends one that cannot, such as a stopped process.
+  const timer = budget
+    ? setTimeout(() => {
+        why = `the browser did not answer within ${budget}ms`;
+        child.kill("SIGKILL");
+      }, budget + CLIENT_MARGIN_MS)
+    : undefined;
   return {
     request<O extends Op>(...params: RequestParams<O>): Promise<ResultOf<O>> {
       const [op, args = []] = params;
