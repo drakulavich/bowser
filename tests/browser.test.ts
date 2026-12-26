@@ -2848,6 +2848,20 @@ describe("reload caps its wait for load as navigate does", () => {
     expect(count(v, STOP_LOADING)).toBe(0);
   });
 
+  test("a capped reload that cancelled an earlier navigation is still stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const { reload } = v;
+    v.reload = async () => {
+      await reload();
+      v.onNavigationFailed?.(new Error(CANCELLED));
+    };
+    const b = onClock(v, fast, clock);
+    expect(await clock.fulfilledAt(b.reload(), 8000)).toBeGreaterThanOrEqual(5100);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(1);
+  });
+
   test("a load that finished during the cap's last read is not stopped by the next command", async () => {
     const clock = manualClock();
     const v = hangingReload(clock);
