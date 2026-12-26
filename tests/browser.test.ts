@@ -2848,6 +2848,47 @@ describe("reload caps its wait for load as navigate does", () => {
     expect(count(v, STOP_LOADING)).toBe(0);
   });
 
+  test("a load that finished during the cap's last read is not stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const evaluate = v.evaluate;
+    let landed = false;
+    v.evaluate = async (expr) => {
+      const answer = await evaluate(expr);
+      if (expr === LOAD_STATE && clock.now() >= 5100 && !landed) {
+        landed = true;
+        v.land("https://x/");
+      }
+      return answer;
+    };
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 8000);
+    expect(landed).toBe(true);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(0);
+  });
+
+  test("a page that answers after 1 s delays the reload by the grace alone, and is still capped", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const { evaluate, reload } = v;
+    let sentAt: number | undefined;
+    v.evaluate = async (expr) => {
+      const answer = await evaluate(expr);
+      if (clock.now() < 1000) await new Promise<void>((r) => clock.setTimeout(r, 1000 - clock.now()));
+      return answer;
+    };
+    v.reload = () => {
+      sentAt = clock.now();
+      return reload();
+    };
+    const at = await clock.fulfilledAt(onClock(v, fast, clock).reload(), 8000);
+    expect(sentAt).toBe(40);
+    // Parsed at the first read after 1000, capped one read past 6000.
+    expect(at).toBeGreaterThanOrEqual(6000);
+    expect(at).toBeLessThan(6300);
+  });
+
   test("a landing after the cap is not read as a pending navigation", async () => {
     const clock = manualClock();
     const v = hangingReload(clock);

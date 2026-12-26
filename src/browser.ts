@@ -552,11 +552,13 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
     const load: LoadWatch = { over: false };
     loadWatch = load;
     const ended = landing(load).then(() => false);
-    const racers = [ended];
-    // A watcher ended by interrupt() must not finish the wait: the landing is still pending.
-    if (origin !== undefined) racers.push(capLoad(origin, load).then((capped) => capped || new Promise<never>(() => {})));
+    const cap = (async () => {
+      const left = await origin;
+      // A watcher ended by interrupt() must not finish the wait: the landing is still pending.
+      return (left !== undefined && (await capLoad(left, load))) || new Promise<never>(() => {});
+    })();
     try {
-      return await Promise.race(racers);
+      return await Promise.race([ended, cap]);
     } finally {
       load.over = true;
       ended.catch(() => {});
@@ -645,8 +647,9 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         // of `loading` counts, or one stuck navigation would cost every later
         // action the full settleMs. The page flag is cleared for the same reason.
         const wasLoading = view.loading;
+        // Queued ahead of NAV_ARM, so a page that answers has given it by the reload; one that does not costs no second wait.
+        const origin = kind === "navigates" ? evaluate(DOC_ID).catch(() => undefined) : undefined;
         await ask(NAV_ARM, timing.graceMs);
-        const origin = kind === "navigates" ? await ask(DOC_ID, BASELINE_READ_MS) : undefined;
         if (actionCancelled) throw new Error("request timed out before the action was sent");
         const landedBefore = landed;
         const arrivedBefore = arrived;
@@ -659,8 +662,9 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         const ended = arrived !== arrivedBefore || (landed !== landedBefore && !cancelled(failure));
         if (kind !== "navigates") await awaitNavigation(before, wasLoading);
         else if (!ended && (await landingOrCap(origin, (load) => follow(Infinity, load)))) {
+          // Not `landed`: the load may have landed during the cap's last read.
+          const at = pendingAt;
           pendingAt = undefined;
-          const at = landed;
           // view.loading stays false for a reload (#116).
           loadLeft = () => landed === at;
         }
