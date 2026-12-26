@@ -9,13 +9,18 @@ const FILTER = 'while [ "$1" != --jq ]; do shift; done; jq -r "$2" "$(dirname "$
 
 type Changed = { filename: string; previous_filename?: string };
 
-async function scope(event: "pull_request" | "push", files: Changed[], gh = FILTER): Promise<string> {
+async function scope(
+  event: "pull_request" | "push",
+  files: Changed[],
+  gh = FILTER,
+  noPull = 'case "$*" in */commits/*/pulls*) exit 1 ;; esac',
+): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "bowser-scope-"));
   try {
     await Bun.write(
       join(dir, "gh"),
       `#!/bin/sh
-case "$*" in */commits/*/pulls*) exit 1 ;; esac
+${noPull}
 ${gh}
 `,
     );
@@ -71,4 +76,52 @@ test.each([
   "new-file",
 ])("e2e-scope.sh runs e2e when %s changed too", async (path) => {
   expect(await scope("pull_request", changed("README.md", path))).toBe("");
+});
+
+describe("e2e-scope.sh on a push of a merged PR", () => {
+  type Answers = { merged?: string; tested?: string; checks?: { conclusion: string; app?: { slug: string } }[] };
+  // The push changes src/cli.ts, so only the PR's own result can skip e2e.
+  const push = ({ merged = "tree1", tested = "tree1", checks = [{ conclusion: "success" }] }: Answers, broken = "none") => {
+    const answers = {
+      pulls: [{ merged_at: "2026-12-26T00:00:00Z", head: { sha: "head1" } }],
+      merged: { tree: { sha: merged } },
+      tested: { tree: { sha: tested } },
+      checks: { check_runs: checks.map((c) => ({ app: { slug: "github-actions" }, ...c })) },
+      compare: { files: changed("src/cli.ts") },
+    };
+    return scope(
+      "push",
+      [],
+      `case "$*" in
+  */commits/bbb/pulls*) key=pulls ;;
+  */git/commits/bbb*) key=merged ;;
+  */git/commits/head1*) key=tested ;;
+  */commits/head1/check-runs*) key=checks ;;
+  *) key=compare ;;
+esac
+[ "$key" != ${broken} ] || exit 1
+while [ "$1" != --jq ]; do shift; done
+printf '%s' '${JSON.stringify(answers)}' | jq ".$key" | jq -r "$2"`,
+      "",
+    );
+  };
+
+  test("skips e2e when the PR passed it on the same tree", async () => {
+    expect(await push({})).toBe("e2e=false\n");
+    expect(await push({ checks: [{ conclusion: "skipped" }, { conclusion: "success" }] })).toBe("e2e=false\n");
+  });
+  test("runs e2e when main's tree is not the one the PR tested", async () => {
+    expect(await push({ merged: "tree2" })).toBe("");
+  });
+  test.each([
+    ["failed", [{ conclusion: "success" }, { conclusion: "failure" }]],
+    ["only skipped", [{ conclusion: "skipped" }]],
+    ["missing", []],
+    ["from another app", [{ conclusion: "success", app: { slug: "other" } }]],
+  ])("runs e2e when the PR's check is %s", async (_, checks) => {
+    expect(await push({ checks })).toBe("");
+  });
+  test.each(["pulls", "merged", "tested", "checks"])("runs e2e when GitHub does not answer: %s", async (key) => {
+    expect(await push({}, key)).toBe("");
+  });
 });
