@@ -16,7 +16,7 @@ A CLI that drives a real headless WebKit browser (macOS only) through shell comm
 4. Snapshot again whenever the page changes.
 5. `bowser close` when done.
 
-To read a page rather than act on it, `bowser markdown` costs a fraction of a snapshot; `bowser markdown eN` reads one section. On a claude.ai Markdown artifact it prints the artifact's own Markdown, and on a YouTube video with captions its transcript.
+To only read a page, run `bowser markdown <url>`: one command, with no `open` before it and no `close` after. In an open session, `bowser markdown` costs a fraction of a snapshot; `bowser markdown eN` reads one section. On a claude.ai Markdown artifact it prints the artifact's own Markdown, and on a YouTube video with captions its transcript.
 
 ## Command reference
 
@@ -26,7 +26,7 @@ To read a page rather than act on it, `bowser markdown` costs a fraction of a sn
 | `bowser goto <url>` | Navigate in the session (adds `https://`, or `http://` for localhost) |
 | `bowser wait-for --url <part>` / `--text <text>` | Wait until the URL or the visible text contains the value, after a click whose result comes later |
 | `bowser snapshot [--filename=f] [--depth=N]` | Aria tree with refs; `--depth` limits levels |
-| `bowser markdown [ref] [--filename=f] [--link-text]` | The page, or one element, as Markdown; `--link-text` drops link URLs |
+| `bowser markdown [ref] [--filename=f] [--link-text]` / `markdown <url>` | The page, one element, or a URL read without a session, as Markdown; `--link-text` drops link URLs |
 | `bowser click <ref>` | Click |
 | `bowser fill <ref> <text>` / `fill <ref> --stdin` | Clear and type into a field; `--stdin` keeps a secret out of argv |
 | `bowser type <text>` | Type into the focused element |

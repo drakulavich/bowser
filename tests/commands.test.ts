@@ -2860,6 +2860,37 @@ describe("markdown --link-text (#134)", () => {
   });
 });
 
+describe("markdown <url>", () => {
+  const page = (markdown: string) => ({ markdown, source: "converted", url: "https://example.com/a", title: "A" });
+  const at = { state: () => ({ url: "https://example.com/a", title: "A" }) };
+
+  test("opens the URL, a scheme added, and saves no session", async () => {
+    const c = fakeClient({ ...at, evaluate: () => page("# Read") });
+    const session = "default";
+    await rm(sessionDir(session), { recursive: true, force: true });
+    expect(await cmdMarkdown({ session, json: false, connect: async () => c }, "example.com/a")).toBe("# Read");
+    expect(c.calls[0]).toEqual(["navigate", ["https://example.com/a"]]);
+    expect(existsSync(sessionDir(session))).toBe(false);
+  });
+
+  test("a page still empty after load is read until its text stops changing", async () => {
+    const reads = ["", "Loading", "# Done", "# Done", "# Too late"];
+    const c = fakeClient({ ...at, evaluate: () => page(reads.shift()!) });
+    expect(await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a")).toBe("# Done");
+    expect(reads).toEqual(["# Too late"]);
+  });
+
+  test("with -s it is refused, since the page would lack that session's logins", async () => {
+    const c = fakeClient({});
+    const err = await cmdMarkdown({ session: "app", json: false, connect: async () => c }, "https://example.com").catch((e: unknown) => e);
+    expect(reportFailure(err)).toEqual({
+      stderr: "bowser: usage: markdown <url> uses no session; to read it in 'app', run 'bowser -s=app goto <url>', then 'bowser -s=app markdown'",
+      code: 1,
+    });
+    expect(c.calls).toEqual([]);
+  });
+});
+
 describe("wait-for (#114)", () => {
   const USAGE = "usage: bowser wait-for --url <part> or bowser wait-for --text <text>";
 

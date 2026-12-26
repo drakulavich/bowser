@@ -6,6 +6,7 @@
 // The claude.ai artifact case also needs BOWSER_E2E_NET=1.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import { cmdClose, cmdGoto, cmdOpen } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
 import { cmdMarkdown, cmdSnapshot } from "../src/commands/snapshot.ts";
 import { loadState } from "../src/state.ts";
+import { waitFor } from "./helpers/daemons.ts";
 
 const E2E = process.env.BOWSER_E2E === "1";
 const runOrSkip = E2E ? describe : describe.skip;
@@ -91,6 +93,7 @@ runOrSkip("e2e: markdown", () => {
   let origHome: string | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
   let base: string;
+  const hung = Promise.withResolvers<void>();
 
   beforeAll(async () => {
     origHome = process.env.HOME;
@@ -137,6 +140,14 @@ runOrSkip("e2e: markdown", () => {
         if (path === "/docs/page.html") return html(ALT("/md/guide.md"));
         if (path === "/md/guide.md") return new Response(GUIDE, { headers: { "content-type": "text/markdown" } });
         if (path === "/tasks.html") return html(TASKS);
+        if (path === "/hang.html") {
+          hung.resolve();
+          await Bun.sleep(60_000);
+        }
+        if (path === "/late.html")
+          return html(
+            "<!doctype html><title>late</title><main></main><script>setTimeout(() => (document.querySelector('main').innerHTML = '<p>Rendered late</p>'), 700)</script>",
+          );
         if (path === "/links.html") return html(LINK_TEXT);
         if (path === "/empty-region.html") return html(EMPTY_REGION);
         if (path === "/page.md") return new Response("# From source\n\nText.\n", { headers: { "content-type": "text/markdown" } });
@@ -160,6 +171,53 @@ runOrSkip("e2e: markdown", () => {
     if (!r) throw new Error(`no ${role} ref in the last snapshot`);
     return r.id;
   };
+
+  describe("markdown <url>, run as its own process", () => {
+    const cli = (home: string, ...args: string[]) =>
+      Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), ...args], {
+        env: { ...process.env, HOME: home },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+    const home = () => mkdtemp(join(tmp, "own-"));
+    /** Every process under `pid`: Bun's WebView host is its child. */
+    const children = async (pid: number) => {
+      const out = await new Response(Bun.spawn(["pgrep", "-P", String(pid)], { stdout: "pipe" }).stdout).text();
+      return out.split("\n").filter(Boolean).map(Number);
+    };
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    test("prints the page, exits and leaves no session", async () => {
+      const dir = await home();
+      const p = cli(dir, "markdown", `${base}/late.html`);
+      expect([await new Response(p.stdout).text(), await new Response(p.stderr).text(), await p.exited]).toEqual(["Rendered late\n", "", 0]);
+      expect(existsSync(join(dir, ".bowser"))).toBe(false);
+    }, 60_000);
+
+    test("killed while the page loads, it takes its browser with it", async () => {
+      const p = cli(await home(), "markdown", `${base}/hang.html`);
+      await hung.promise;
+      const browser = await children(p.pid);
+      expect(browser.length).toBeGreaterThan(0);
+      p.kill("SIGKILL");
+      expect(await waitFor(() => !browser.some(alive))).toBe(true);
+    }, 60_000);
+
+    test("a page stuck in a loop fails at the budget and exits 2", async () => {
+      const p = Bun.spawn([process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), "markdown", "data:text/html,<script>for(;;);</script>"], {
+        env: { ...process.env, HOME: await home(), BOWSER_OP_TIMEOUT_MS: "1000" },
+        stderr: "pipe",
+      });
+      expect([await new Response(p.stderr).text(), await p.exited]).toEqual(["bowser: 'markdown' timed out after 1000ms (in its 'navigate' step)\n", 2]);
+    }, 60_000);
+  });
 
   test("converts <main>: blocks, inline marks, tables, and nothing hidden, interactive or outside <main>", async () => {
     await cmdOpen(ctx, `${base}/fixture.html`);

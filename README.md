@@ -29,6 +29,8 @@ op read op://vault/app/password | bowser fill e4 --stdin   # prints: filled e4 (
 
 `bowser markdown` prints the page as Markdown (headings, text, lists, tables, links and code) without the refs and roles a snapshot carries. Use it to read a page, and `snapshot` when the agent needs refs to act on. When the page publishes its own Markdown, through a `rel="alternate"` link or as a claude.ai artifact's source, you get that text. `bowser markdown e12` converts one element.
 
+To read one page, give it the URL: `bowser markdown https://example.com`. It needs no `open` and no `close`: the browser runs inside the command and ends with it, even when the command is killed.
+
 A prototype of the converter was measured on 7 pages in [#130](https://github.com/drakulavich/bowser/issues/130). On six of them its Markdown was 17% to 37% of the snapshot's size: Wikipedia's WebKit article went from 346 KB to 59 KB, and the Hacker News front page from 55 KB to 15 KB. A claude.ai artifact, which has little markup to strip, came out at 73%.
 
 ## Why
@@ -179,7 +181,7 @@ Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` o
 | `open [url] [--persistent] [--profile=dir]` | Start session; navigate if URL given. `--persistent` keeps cookies, `localStorage` and IndexedDB in `~/.bowser/profiles/<session>/` across `close` and restarts; `--profile=dir` keeps them in `dir` instead (implies `--persistent`). See [Persistent profiles](#persistent-profiles). |
 | `goto <url>` | Navigate within current session. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#goto). |
 | `snapshot [--filename=f] [--depth=N]` | Full aria tree in `playwright-cli`'s format, with `eN` refs; `--depth=N` limits the levels printed (`0` or unset is unlimited) |
-| `markdown [ref] [--filename=f] [--link-text]` | The page as Markdown, for reading. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#markdown). |
+| `markdown [ref] [--filename=f] [--link-text]` / `markdown <url>` | The page as Markdown, for reading; with a URL, that page, with no session to open or close. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#markdown). |
 | `click <ref>` | Click an element. A disabled element (the snapshot's `[disabled]`: a disabled control or `<fieldset>`, or `aria-disabled="true"` on it or an ancestor) fails at once with `ref 'eN' is disabled`, exit 1, and is not clicked; `playwright-cli` waits out its timeout |
 | `fill <ref> <text>` / `fill <ref> --stdin` | Focus, clear, type. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#fill). |
 | `type <text>` | Type into focused element. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#type). |

@@ -15,7 +15,7 @@ import { UserError } from "../errors.ts";
  *  state op reads the page's location.href (realUrl), which stays about:blank
  *  when the first navigation never commits, so reaching here with about:blank
  *  is a genuine load failure. */
-function assertNavigated(requested: string, finalUrl: string): void {
+export function assertNavigated(requested: string, finalUrl: string): void {
   if (requested && requested !== "about:blank" && finalUrl === "about:blank") {
     throw new Error(`navigate: page did not load ${requested} (ended on about:blank)`);
   }
@@ -32,7 +32,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  *  scheme (WebKit then times out on `localhost:3000`). Any URL with a real
  *  scheme passes through unchanged. Unlike playwright-cli, `127.0.0.1` gets
  *  `http://`: its `https://` only fails. */
-function normalizeUrl(url: string): string {
+export function normalizeUrl(url: string): string {
   if (!url || (URL.canParse(url) && !startsWithHostPort(url))) return url;
   let host = "";
   try {

@@ -44,9 +44,9 @@ const RULES: Rule[] = [
     violates: (file, text) => file !== "src/browser.ts" && /new\s+Bun\.WebView\s*\(/.test(text),
   },
   {
-    name: "only src/daemon/server.ts calls openBrowser",
+    name: "only src/daemon/server.ts and own-browser.ts call openBrowser",
     // browser.ts is exempt because the regex also matches its own definition site.
-    violates: (file, text) => file !== "src/daemon/server.ts" && file !== "src/browser.ts" && /\bopenBrowser\s*\(/.test(text),
+    violates: (file, text) => !["src/daemon/server.ts", "src/daemon/own-browser.ts", "src/browser.ts"].includes(file) && /\bopenBrowser\s*\(/.test(text),
   },
   {
     name: "snapshot.ts has no value imports from src",
