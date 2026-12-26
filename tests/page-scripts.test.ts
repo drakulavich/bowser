@@ -24,7 +24,7 @@ const quoted = JSON.stringify(nasty);
 describe("page scripts quote their inputs", () => {
   test("selector builders embed JSON.stringify(selector)", () => {
     for (const s of [hoverScript(nasty), selectScript(nasty, "v"), setCheckedScript(nasty, true), fillScript(nasty, "v")]) {
-      expect(s).toContain(`document.querySelector(${quoted})`);
+      expect(s).toContain(`})(${quoted})`);
     }
     expect(selectScript("#s", nasty)).toContain(`const want = ${quoted};`);
     expect(fillScript("#s", nasty)).toContain(`const text = ${quoted};`);
