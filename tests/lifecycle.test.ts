@@ -21,12 +21,16 @@ import { DELIVERED, LOCK, MSG, otherHolder, readNotice, removeNotice, writeNotic
 import type { DaemonRequest, DaemonResponse, PageState } from "../src/daemon/protocol.ts";
 import { dispatch } from "../src/daemon/server.ts";
 import { createMcpServer } from "../src/mcp.ts";
-import { createSerializer } from "../src/serialize.ts";
+import { createSerializer, sleep } from "../src/serialize.ts";
 import { ensureSessionDir, loadState, profileDir, saveState, sessionDir } from "../src/state.ts";
 import { waitFor } from "./helpers/daemons.ts";
+import { manualClock } from "./helpers/manual-clock.ts";
 import { daemonOf, fakeDaemon, lineSocket, SILENT, type Answer, type FakeDaemon } from "./helpers/fake-daemon.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
+
+const PING = 1000; // HEALTH_PING_MS
+const POLL = 50; // how often a command looks at a held restart lock
 
 let tmp: string;
 let origHome: string | undefined;
@@ -51,19 +55,23 @@ afterAll(async () => {
 });
 
 /** How `run(argv)` fails: the CLI's stderr line and exit code. */
-async function failure(argv: string[]): Promise<{ stderr: string; code: number }> {
+async function failure(argv: string[], base: Parameters<typeof run>[1] = {}): Promise<{ stderr: string; code: number }> {
   try {
-    const out = await run(argv);
+    const out = await run(argv, base);
     return { stderr: `no failure: ${out}`, code: 0 };
   } catch (err) {
     return reportFailure(err);
   }
 }
 
-/** Another process's restart finishing: `work` runs after 300 ms. Await the
- *  result in `finally`, or a daemon it starts outlives the test. */
-function meanwhile<T>(work: () => Promise<T>): Promise<T> {
-  return Bun.sleep(300).then(work);
+/** Another process's restart finishing: `work` runs once the command under
+ *  test waits for the lock, then that wait ends. Await the result in
+ *  `finally`, or a daemon it starts outlives the test. */
+async function meanwhile<T>(clock: ReturnType<typeof manualClock>, work: () => Promise<T>): Promise<T> {
+  await clock.parked(POLL);
+  const done = await work();
+  await clock.advance(POLL);
+  return done;
 }
 
 /** An older daemon on the session's socket that stops on `shutdown`, and the
@@ -222,13 +230,14 @@ describe("F2: a daemon from another bowser version", () => {
     await saveState({ name: session, url: "", title: "", refs: [], updatedAt: 0, profile: null });
     const lock = join(sessionDir(session), LOCK);
     await Bun.write(lock, String(holder.pid));
-    const next = meanwhile(async () => {
+    const clock = manualClock();
+    const next = meanwhile(clock, async () => {
       const d = await fakeDaemon(session, daemonOf(pkg.version));
       await unlink(lock);
       return d;
     });
     try {
-      expect(await run(["eval", "1", "-s", session])).toBe("1");
+      expect(await run(["eval", "1", "-s", session], { clock })).toBe("1");
     } finally {
       (await next).stop();
     }
@@ -243,7 +252,8 @@ describe("F2: a daemon from another bowser version", () => {
     const prev = process.env.BOWSER_OP_TIMEOUT_MS;
     process.env.BOWSER_OP_TIMEOUT_MS = "300";
     try {
-      expect(await failure(["close", "-s", session])).toEqual({
+      const clock = manualClock();
+      expect(await clock.drive(failure(["close", "-s", session], { clock }), POLL)).toEqual({
         stderr: `bowser: session '${session}' is being restarted by pid ${holder.pid} (${lock}); retry in a moment`,
         code: 1,
       });
@@ -263,7 +273,8 @@ describe("F2: a daemon from another bowser version", () => {
     const lock = join(sessionDir(session), LOCK);
     await Bun.write(lock, String(holder.pid));
     const old = await fakeDaemon(session, daemonOf("0.6.1"));
-    const next = meanwhile(async () => {
+    const clock = manualClock();
+    const next = meanwhile(clock, async () => {
       old.stop();
       await unlink(socketPath(session)).catch(() => {});
       const d = await fakeDaemon(session, daemonOf(pkg.version));
@@ -273,7 +284,7 @@ describe("F2: a daemon from another bowser version", () => {
     const prev = process.env.BOWSER_OP_TIMEOUT_MS;
     process.env.BOWSER_OP_TIMEOUT_MS = "0";
     try {
-      expect(await run(["eval", "1", "-s", session])).toBe("1");
+      expect(await run(["eval", "1", "-s", session], { clock })).toBe("1");
     } finally {
       if (prev === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
       else process.env.BOWSER_OP_TIMEOUT_MS = prev;
@@ -323,9 +334,13 @@ describe("F2: a daemon from another bowser version", () => {
     await Bun.write(join(sessionDir(session), "pid"), String(process.ppid));
     const up = await upgrade(session, "0.6.1", {});
     try {
-      const err = await run(["eval", "1", "-s", session], { connect: up.connect, notices: [] }).then(
-        () => undefined,
-        (e: unknown) => e,
+      const clock = manualClock();
+      const err = await clock.drive(
+        run(["eval", "1", "-s", session], { connect: up.connect, notices: [], clock }).then(
+          () => undefined,
+          (e: unknown) => e,
+        ),
+        25,
       );
       expect((err as Error).message).toContain("does not look like a bowser daemon");
       expect((await loadState(session))?.refs).toEqual([ref]);
@@ -376,7 +391,8 @@ describe("F2: a daemon from another bowser version", () => {
     const lock = join(sessionDir(session), LOCK);
     await Bun.write(lock, String(holder.pid));
     const old = await fakeDaemon(session, daemonOf("0.6.1"));
-    const next = meanwhile(async () => {
+    const clock = manualClock();
+    const next = meanwhile(clock, async () => {
       old.stop();
       await unlink(socketPath(session)).catch(() => {});
       const d = await fakeDaemon(session, daemonOf(pkg.version));
@@ -385,7 +401,7 @@ describe("F2: a daemon from another bowser version", () => {
     });
     try {
       const notices: string[] = [];
-      expect(await run(["eval", "1", "-s", session], { notices })).toBe("1");
+      expect(await run(["eval", "1", "-s", session], { notices, clock })).toBe("1");
       expect(notices).toEqual([]);
       expect(old.ops).not.toContain("shutdown");
     } finally {
@@ -403,7 +419,8 @@ describe("F2: a daemon from another bowser version", () => {
     const prev = process.env.BOWSER_OP_TIMEOUT_MS;
     process.env.BOWSER_OP_TIMEOUT_MS = "300";
     try {
-      expect(await failure(["eval", "1", "-s", session])).toEqual({
+      const clock = manualClock();
+      expect(await clock.drive(failure(["eval", "1", "-s", session], { clock }), POLL)).toEqual({
         stderr: `bowser: session '${session}' is being restarted by pid ${holder.pid} (${lock}); retry in a moment`,
         code: 1,
       });
@@ -514,7 +531,11 @@ describe("F3: close of a silent daemon with no pidfile", () => {
     const session = "silent3";
     const d = await fakeDaemon(session, () => SILENT);
     try {
-      expect(await failure(["close", "-s", session])).toEqual({ stderr: `bowser: ${message(session)}`, code: 2 });
+      const clock = manualClock();
+      const closed = failure(["close", "-s", session], { clock });
+      await clock.parked(PING);
+      await clock.advance(PING);
+      expect(await closed).toEqual({ stderr: `bowser: ${message(session)}`, code: 2 });
       expect(existsSync(socketPath(session))).toBe(true);
     } finally {
       d.stop();
@@ -526,7 +547,8 @@ describe("F3: close of a silent daemon with no pidfile", () => {
     const session = "silent3all";
     const d = await fakeDaemon(session, () => SILENT);
     try {
-      const { stderr, code } = await failure(["close", "--all"]);
+      const clock = manualClock();
+      const { stderr, code } = await clock.drive(failure(["close", "--all"], { clock }), PING);
       expect(stderr).toContain(`- ${session}: ${message(session)}`);
       expect(code).toBe(2);
       expect(existsSync(sessionDir(session))).toBe(true);
@@ -687,13 +709,17 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
     const session = "et59stuck";
     const d = await fakeDaemon(session, (req) => (req.op === "evaluate" ? SILENT : daemonOf(pkg.version)(req)));
     try {
-      const t0 = Date.now();
-      const result = await withBudget("300", () => failure(["eval", "1", "-s", session]));
-      const elapsed = Date.now() - t0;
-      expect(result).toEqual({ stderr: `bowser: ${notAnswering(session)}`, code: 2 });
-      expect(elapsed).toBeGreaterThanOrEqual(2300);
+      const clock = manualClock();
+      let settled = false;
+      const result = withBudget("300", () => failure(["eval", "1", "-s", session], { clock })).finally(() => {
+        settled = true;
+      });
+      expect(await waitFor(() => d.ops.includes("evaluate"))).toBe(true);
       // 300 + CLIENT_MARGIN_MS = 2300; the margin added twice would be 4300.
-      expect(elapsed).toBeLessThan(3300);
+      await clock.advance(2299);
+      expect(settled).toBe(false);
+      await clock.advance(1);
+      expect(await result).toEqual({ stderr: `bowser: ${notAnswering(session)}`, code: 2 });
     } finally {
       d.stop();
     }
@@ -701,11 +727,15 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
 
   test("ET-59: the daemon's own late timeout reply wins over the client deadline", async () => {
     const session = "et59late";
+    const clock = manualClock();
     const d = await fakeDaemon(session, (req) =>
-      req.op === "evaluate" ? Bun.sleep(1300).then(() => ({ ok: false, error: "'eval' timed out after 300ms" })) : daemonOf(pkg.version)(req),
+      req.op === "evaluate" ? sleep(1300, clock).then(() => ({ ok: false, error: "'eval' timed out after 300ms" })) : daemonOf(pkg.version)(req),
     );
     try {
-      expect(await withBudget("300", () => failure(["eval", "1", "-s", session]))).toEqual({
+      const late = withBudget("300", () => failure(["eval", "1", "-s", session], { clock }));
+      await clock.parked(1300);
+      await clock.advance(1300);
+      expect(await late).toEqual({
         stderr: "bowser: 'eval' timed out after 300ms",
         code: 2,
       });
@@ -716,9 +746,13 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
 
   test("ET-59: budget 0 sets no client deadline", async () => {
     const session = "et59zero";
-    const d = await fakeDaemon(session, (req) => (req.op === "evaluate" ? Bun.sleep(2500).then(() => 1) : daemonOf(pkg.version)(req)));
+    const clock = manualClock();
+    const d = await fakeDaemon(session, (req) => (req.op === "evaluate" ? sleep(2500, clock).then(() => 1) : daemonOf(pkg.version)(req)));
     try {
-      expect(await withBudget("0", () => run(["eval", "1", "-s", session]))).toBe("1");
+      const answer = withBudget("0", () => run(["eval", "1", "-s", session], { clock }));
+      await clock.parked(2500);
+      await clock.advance(2500);
+      expect(await answer).toBe("1");
     } finally {
       d.stop();
     }
@@ -735,8 +769,9 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
       at: number;
       res: { id: number; result: { isError?: boolean; content: Array<{ text: string }> } };
     }> = [];
-    const server = createMcpServer({ version: pkg.version, run }, (line) => {
-      answered.push({ at: Date.now(), res: JSON.parse(line) });
+    const clock = manualClock();
+    const server = createMcpServer({ version: pkg.version, run: (argv, base) => run(argv, { ...base, clock }) }, (line) => {
+      answered.push({ at: clock.now(), res: JSON.parse(line) });
     });
     const call = (id: number) =>
       server.accept(
@@ -748,10 +783,13 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
         }),
       );
     try {
-      const t0 = Date.now();
       await withBudget("300", async () => {
         call(1);
         call(2);
+        expect(await waitFor(() => d.ops.includes("evaluate"))).toBe(true);
+        await clock.advance(2300);
+        expect(await waitFor(() => d.ops.filter((op) => op === "ping").length === 2)).toBe(true);
+        await clock.advance(PING);
         await server.idle();
       });
       expect(answered.map((a) => a.res.id)).toEqual([1, 2]);
@@ -759,8 +797,7 @@ describe("ET-59: a daemon that stops answering mid-op", () => {
         expect(res.result.isError).toBe(true);
         expect(res.result.content[0]!.text).toBe(notAnswering(session));
       }
-      expect(answered[0]!.at - t0).toBeLessThan(3300);
-      expect(answered[1]!.at - answered[0]!.at).toBeLessThan(1650);
+      expect(answered.map((a) => a.at)).toEqual([2300, 2300 + PING]);
     } finally {
       d.stop();
     }
@@ -814,7 +851,8 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
       await saveState({ name: session, url: "", title: "", refs: [], updatedAt: 0, profile: null });
       await Bun.write(lockOf(session), String(holder.pid));
       const old = await fakeDaemon(session, daemonOf("0.6.1"));
-      const next = meanwhile(async () => {
+      const clock = manualClock();
+      const next = meanwhile(clock, async () => {
         old.stop();
         await unlink(socketPath(session)).catch(() => {});
         const d = await fakeDaemon(session, daemonOf(pkg.version));
@@ -822,7 +860,7 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
         return d;
       });
       try {
-        const out = await run(all ? ["close", "--all"] : ["close", "-s", session]);
+        const out = await run(all ? ["close", "--all"] : ["close", "-s", session], { clock });
         expect(out).toBe(all ? `closed 1 session: ${session}` : `closed session '${session}'`);
         expect((await next).ops).toContain("shutdown");
         expect(old.ops).not.toContain("shutdown");
@@ -856,13 +894,14 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
       await saveState({ name: session, url: "", title: "", refs: [], updatedAt: 0, profile: null });
       await Bun.write(lockOf(session), String(holder.pid));
       const old = c.noDaemon ? undefined : await fakeDaemon(session, daemonOf("0.6.1"));
-      const closed = meanwhile(async () => {
+      const clock = manualClock();
+      const closed = meanwhile(clock, async () => {
         old?.stop();
         await c.close(session);
       });
       const r = recording();
       try {
-        expect(await failing(["eval", "1", "-s", session], { connect: r.connect })).toEqual({
+        expect(await failing(["eval", "1", "-s", session], { connect: r.connect, clock })).toEqual({
           stderr: closedWhileWaiting(session),
           code: 1,
         });
@@ -1045,7 +1084,8 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
       await Bun.write(msgOf(session), text);
       await Bun.write(lockOf(session), String(holder.pid));
       const old = await fakeDaemon(session, daemonOf("0.6.1"));
-      const next = meanwhile(async () => {
+      const clock = manualClock();
+      const next = meanwhile(clock, async () => {
         old.stop();
         await unlink(socketPath(session)).catch(() => {});
         const d = await fakeDaemon(session, daemonOf(pkg.version));
@@ -1056,7 +1096,7 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
       try {
         const notices: string[] = [];
         const acks: (() => void)[] = [];
-        expect(await run(["eval", "1", "-s", session], { notices, acks })).toBe("1");
+        expect(await run(["eval", "1", "-s", session], { notices, acks, clock })).toBe("1");
         expect(notices).toEqual([text]);
         expect(acks).toEqual([]);
         if (!delivered) expect(await Bun.file(msgOf(session)).text()).toBe(text);
@@ -1083,10 +1123,12 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
   type Restarts = NonNullable<CommandContext["restarts"]>;
   const doneOf = (s: string) => join(sessionDir(s), DELIVERED);
   /** One MCP-style call: its notices, and how many acks it left, all of them run. */
-  async function lateCall(session: string, restarts?: Restarts, connect?: CommandContext["connect"]) {
+  async function lateCall(session: string, restarts?: Restarts, connect?: CommandContext["connect"], clock?: CommandContext["clock"]) {
     const notices: string[] = [];
     const acks: (() => void)[] = [];
-    expect(await run(["eval", "1", "-s", session], { notices, acks, ...(restarts && { restarts }), ...(connect && { connect }) })).toBe("1");
+    expect(
+      await run(["eval", "1", "-s", session], { notices, acks, ...(restarts && { restarts }), ...(connect && { connect }), ...(clock && { clock }) }),
+    ).toBe("1");
     for (const ack of acks) ack();
     return { notices, acks: acks.length };
   }
@@ -1147,7 +1189,8 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
       await Bun.write(msgOf(session), text);
       await Bun.write(lockOf(session), String(holder.pid));
       const old = await fakeDaemon(session, daemonOf("0.6.1"));
-      const next = meanwhile(async () => {
+      const clock = manualClock();
+      const next = meanwhile(clock, async () => {
         old.stop();
         await unlink(socketPath(session)).catch(() => {});
         const d = await fakeDaemon(session, daemonOf(pkg.version));
@@ -1157,7 +1200,7 @@ describe("#152: close against an upgrade restart, and the restart's notice", () 
       });
       try {
         const restarts: Restarts = { since: 0, seen: new Map() };
-        expect(await lateCall(session, restarts)).toEqual({ notices: [text], acks: 1 });
+        expect(await lateCall(session, restarts, undefined, clock)).toEqual({ notices: [text], acks: 1 });
         expect(await Bun.file(delivered ? doneOf(session) : msgOf(session)).text()).toBe(text);
         expect(await lateCall(session, restarts)).toEqual({ notices: [], acks: 0 });
       } finally {
@@ -1220,19 +1263,27 @@ describe("#152: the restart keeps the session's page and budget", () => {
     }
   }
   /** Restarts `session` (state.json on `start`) through `upgrade`, recording every connect's options. */
-  async function restart(session: string, page: Parameters<typeof upgrade>[2]) {
+  async function restart(
+    session: string,
+    page: Parameters<typeof upgrade>[2],
+    clock?: ReturnType<typeof manualClock>,
+    meanwhile?: (old: FakeDaemon) => Promise<void>,
+  ) {
     await saveState({ name: session, url: start, title: "", refs: [], updatedAt: 0, profile: null });
     const up = await upgrade(session, "0.6.1", page);
     const calls: ConnectOptions[] = [];
     const notices: string[] = [];
     try {
-      const out = await run(["eval", "1", "-s", session], {
+      const ran = run(["eval", "1", "-s", session], {
         connect: (s, o = {}) => {
           calls.push(o);
           return up.connect(s, o);
         },
         notices,
+        ...(clock && { clock }),
       });
+      await meanwhile?.(up.old);
+      const out = await ran;
       return { out, notices, calls, old: up.old.ops };
     } finally {
       up.stop();
@@ -1252,9 +1303,13 @@ describe("#152: the restart keeps the session's page and budget", () => {
   });
 
   test("ET-33, a busy old daemon: the state request gives up after the health ping, at budget 0 too", async () => {
-    const started = performance.now();
-    const r = await withBudget("0", () => restart("et33-busy", { url: start, oldState: SILENT }));
-    expect(performance.now() - started).toBeLessThan(3000);
+    const clock = manualClock();
+    const r = await withBudget("0", () =>
+      restart("et33-busy", { url: start, oldState: SILENT }, clock, async (old) => {
+        expect(await waitFor(() => old.ops.includes("state"))).toBe(true);
+        await clock.advance(PING);
+      }),
+    );
     expect(r.old).toContain("shutdown");
     expect(r.notices).toEqual([reloaded("et33-busy", start)]);
   });

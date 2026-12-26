@@ -48,17 +48,23 @@ export const REAL_CLOCK: Clock = {
   clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 };
 
+export function sleep(ms: number, clock: Clock = REAL_CLOCK): Promise<void> {
+  return new Promise((r) => {
+    clock.setTimeout(r, ms);
+  });
+}
+
 /** Reject with a clear, labelled error if `p` does not settle within `ms`. */
-export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, label: string, clock: Clock = REAL_CLOCK): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`operation '${label}' timed out after ${ms}ms`)), ms);
+    const t = clock.setTimeout(() => reject(new Error(`operation '${label}' timed out after ${ms}ms`)), ms);
     p.then(
       (v) => {
-        clearTimeout(t);
+        clock.clearTimeout(t);
         resolve(v);
       },
       (e) => {
-        clearTimeout(t);
+        clock.clearTimeout(t);
         reject(e);
       },
     );

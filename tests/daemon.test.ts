@@ -27,6 +27,7 @@ import { removePidFileIfOwned } from "../src/daemon/server.ts";
 import { claimSession, looksLikeOurDaemon } from "../src/daemon/pidfile.ts";
 import { daemonPids, killDaemons, waitFor } from "./helpers/daemons.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
+import { manualClock } from "./helpers/manual-clock.ts";
 
 describe("socketPath", () => {
   test("resolves under process.env.HOME at call time", () => {
@@ -365,7 +366,12 @@ describe("connectOrSpawn after the session's browser exited (F28)", () => {
       const session = "unreachable-open";
       const holder = await unreachable(session);
       try {
-        expect(await refusal(session, { reopen: true })).toBe(
+        const clock = manualClock();
+        const refused = refusal(session, { reopen: true, clock });
+        await clock.parked(50);
+        // The spawned daemon found the session held, and left.
+        expect(await waitFor(async () => (await daemonPids(session)).every((pid) => pid === holder.pid))).toBe(true);
+        expect(await clock.drive(refused, 50)).toBe(
           `session '${session}' is not reachable: its daemon (pid ${holder.pid}) is running but does not accept connections; run 'bowser close -s ${session}'`,
         );
       } finally {
@@ -404,14 +410,12 @@ describe("connectOrSpawn health check", () => {
     await ensureSessionDir(session);
     const server = Bun.listen({ unix: socketPath(session), socket: { data() {} } });
     try {
-      const started = Date.now();
+      const clock = manualClock();
       // Told apart from a refused connection even when no spawn is wanted:
       // `close` must not treat a running daemon's socket as stale (F3).
-      await expect(connectOrSpawn(session, { spawn: false })).rejects.toBeInstanceOf(DaemonNotAnswering);
-      await expect(connectOrSpawn(session)).rejects.toThrow(/run 'bowser close -s wedged'/);
-      // The point is that it returns at all; the bound is generous so a loaded
-      // CI machine does not fail on timing.
-      expect(Date.now() - started).toBeLessThan(5000);
+      await expect(clock.drive(connectOrSpawn(session, { spawn: false, clock }), 1000)).rejects.toBeInstanceOf(DaemonNotAnswering);
+      await expect(clock.drive(connectOrSpawn(session, { clock }), 1000)).rejects.toThrow(/run 'bowser close -s wedged'/);
+      expect(clock.now()).toBe(2000);
     } finally {
       server.stop(true);
     }
