@@ -356,7 +356,7 @@ const handlers: Handlers = {
     if (isGone(answer)) return answer;
   },
   uncheck: (browser, selector, doc, timeoutMs) => browser.setChecked(selector, false, doc, timeoutMs),
-  screenshot: async (browser, path, scale) => {
+  screenshot: async (browser, path, scale, height) => {
     // The daemon writes the PNG itself so the ~140 KB base64 never crosses the socket.
     const fontsLoading = (await browser.evaluate(AWAIT_FONTS)) === true;
     let dpr: number | undefined;
@@ -364,7 +364,7 @@ const handlers: Handlers = {
       dpr = ((await browser.evaluate(READ_VIEWPORT)) as [number, number, number])[2];
       if (scale > dpr) return { dpr };
     }
-    let png: Uint8Array = Buffer.from(await browser.screenshot(), "base64");
+    let png: Uint8Array = Buffer.from(await (height === undefined ? browser.screenshot() : captureAtHeight(browser, height)), "base64");
     if (dpr !== undefined && scale !== dpr) png = await scalePng(png, scale! / dpr);
     if (screenshotFormat(path) === "jpeg") png = await new Bun.Image(png).jpeg().bytes();
     await Bun.write(path, png);
@@ -375,6 +375,17 @@ const handlers: Handlers = {
   forward: (browser) => browser.forward(),
   reload: (browser) => browser.reload(),
 };
+
+/** Here, not in the CLI: the viewport comes back also when the command times out or is killed. */
+async function captureAtHeight(browser: Browser, height: number): Promise<string> {
+  const [width, before] = (await browser.evaluate(READ_VIEWPORT)) as [number, number, number];
+  try {
+    await browser.resize(width, height);
+    return await browser.screenshot();
+  } finally {
+    await browser.resize(width, before);
+  }
+}
 
 /** The PNG resized by `factor`, each side at least 1 pixel. */
 async function scalePng(png: Uint8Array, factor: number): Promise<Uint8Array> {

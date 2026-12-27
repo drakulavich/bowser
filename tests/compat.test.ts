@@ -20,6 +20,7 @@ const CASES: {
   { argv: ["uncheck", "e4"], expect: { command: "uncheck", positional: ["e4"] } },
   { argv: ["screenshot"], expect: { command: "screenshot" } },
   { argv: ["screenshot", "--filename=shot.png"], expect: { command: "screenshot", flags: { filename: "shot.png" } } },
+  { argv: ["screenshot", "--full-page"], expect: { command: "screenshot", flags: { "full-page": true } } },
   { argv: ["go-back"], expect: { command: "go-back" } },
   { argv: ["go-forward"], expect: { command: "go-forward" } },
   { argv: ["reload"], expect: { command: "reload" } },

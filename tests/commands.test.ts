@@ -34,7 +34,7 @@ import { holdSession, killDaemons } from "./helpers/daemons.ts";
 import { longHome } from "./helpers/long-home.ts";
 import { fakeClient } from "./helpers/fake-client.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
-import { fillScript, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
+import { fillScript, READ_PAGE, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
 import { UserError } from "../src/errors.ts";
 import { usageOf } from "../src/cli/help.ts";
 
@@ -1931,6 +1931,52 @@ describe("screenshot", () => {
     } finally {
       process.chdir(origCwd);
     }
+  });
+});
+
+describe("screenshot --full-page", () => {
+  const shoot = (c: ReturnType<typeof fakeClient>, opts: { scale?: string } = {}) =>
+    cmdScreenshot({ ...ctx(), connect: async () => c }, { filename: join(tmp, "full.png"), fullPage: true, ...opts });
+  const page = (w: number, h: number, dpr: number) => (expr: string) => (expr === READ_PAGE ? [w, h, dpr] : undefined);
+
+  test("the page's height goes to the daemon, at the display's ratio or the given scale", async () => {
+    for (const [scale, sent] of [
+      [undefined, 2],
+      ["1", 1],
+    ] as const) {
+      const c = fakeClient({ evaluate: page(1280, 5400, 2) });
+      await shoot(c, { scale });
+      expect(c.calls.find(([op]) => op === "screenshot")![1]).toEqual([join(tmp, "full.png"), sent, 5400]);
+    }
+  });
+
+  test("a page past WebKit's limits is refused before any capture, with the size that fits", async () => {
+    for (const [w, h, message] of [
+      [
+        1280,
+        16385,
+        "screenshot: WebKit cannot capture a 1280x16385 page at pixel ratio 2 (a side is at most 16384); run 'bowser resize 1280 16384' or smaller, then 'bowser screenshot' without --full-page",
+      ],
+      [
+        16384,
+        16384,
+        "screenshot: WebKit cannot capture a 16384x16384 page at pixel ratio 2 (its pixels would fill 4 GiB); run 'bowser resize 16384 16383' or smaller, then 'bowser screenshot' without --full-page",
+      ],
+    ] as const) {
+      const c = fakeClient({ evaluate: page(w, h, 2) });
+      const err = await shoot(c).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(UserError);
+      expect((err as Error).message).toBe(message);
+      expect(c.calls.map(([op]) => op)).not.toContain("screenshot");
+    }
+    const fits = fakeClient({ evaluate: page(1280, 16384, 2) });
+    expect(await shoot(fits)).toBe(`wrote ${join(tmp, "full.png")} (1×1)`);
+  });
+
+  test("the flag reaches the command", async () => {
+    const c = fakeClient({ evaluate: page(1280, 5400, 2) });
+    await run(["screenshot", "--full-page", `--filename=${join(tmp, "full.png")}`, "-s", session], { connect: async () => c });
+    expect(c.calls.find(([op]) => op === "screenshot")![1]).toEqual([join(tmp, "full.png"), 2, 5400]);
   });
 });
 

@@ -235,7 +235,7 @@ export async function cmdUncheck(ctx: CommandContext, ref: string): Promise<stri
 /** The largest side `Bun.WebView` accepts. Measured on WebKit, Bun 1.4.2:
  *  `resize 16385 100` failed in the daemon with `The value of "width" is out
  *  of range. It must be >= 1 and <= 16384` (F22). */
-const MAX_VIEWPORT_SIDE = 16384;
+export const MAX_VIEWPORT_SIDE = 16384;
 
 export async function cmdResize(ctx: CommandContext, widthArg: string, heightArg: string): Promise<string> {
   const width = Number(widthArg);

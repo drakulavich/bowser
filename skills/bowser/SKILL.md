@@ -36,7 +36,7 @@ To only read a page, run `bowser markdown <url>`: one command, with no `open` be
 | `bowser select <ref> <value>` | Choose a `<select>` option by value or label, waiting for it to appear |
 | `bowser check <ref>` / `uncheck <ref>` | Checkbox or radio |
 | `bowser dialog-accept [text]` / `dialog-dismiss` | Answer the next dialog; run it before the action |
-| `bowser screenshot [--filename=f] [--scale=N]` | PNG of the viewport (JPEG for a `.jpg`/`.jpeg` `--filename`); `; fonts still loading` in the reply means the text may be missing or in a fallback font: retry |
+| `bowser screenshot [--full-page] [--filename=f] [--scale=N]` | PNG of the viewport, or of the whole page with `--full-page` (JPEG for a `.jpg`/`.jpeg` `--filename`); `; fonts still loading` in the reply means the text may be missing or in a fallback font: retry |
 | `bowser resize <width> <height>` | Set the viewport size |
 | `bowser go-back` / `go-forward` / `reload` | Navigation |
 | `bowser eval <expression>` | Evaluate JS in the page and print the result |

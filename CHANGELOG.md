@@ -10,6 +10,9 @@ All notable changes to this project are documented here. This project follows
 - **`wait-for --text-gone <text>` waits until a text such as `Loading…` is gone.** After a click whose
   result an agent cannot know, `--text` had nothing to wait for, so agents polled `snapshot` with
   `sleep`. The skill now puts the wait where they wrote the `sleep`.
+- **`screenshot --full-page` captures the whole page in one image.** Agents guessed the flag from
+  `playwright-cli` and got `unknown flag`; the way round it was to measure the page, `resize`, capture and
+  resize back. The session's viewport is back afterwards, also when the capture fails.
 - **`markdown <url>` reads a page without a session.** Reading one page took `open`, `markdown` and
   `close`, and agents left out the `close`, so browsers stayed running for days. Now the browser belongs
   to the command and ends with it, even when the command is killed.

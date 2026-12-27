@@ -200,6 +200,29 @@ describe("createHandler", () => {
     }
   });
 
+  test("screenshot of a given height captures at that height and puts the viewport back, also when the capture fails", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bowser-handler-"));
+    try {
+      for (const fails of [false, true]) {
+        const steps: unknown[] = [];
+        const b = fakeBrowser({
+          evaluate: async (expr: string) => (expr === READ_VIEWPORT ? [800, 600, 2] : false),
+          resize: async (w, h) => void steps.push([w, h]),
+          screenshot: async () => {
+            steps.push("capture");
+            if (fails) throw new Error("An unknown error occurred");
+            return "iVBORw0KGgo=";
+          },
+        });
+        const res = await createHandler(b)(req("screenshot", [join(dir, "full.png"), 2, 5400]));
+        expect(res.ok).toBe(!fails);
+        expect(steps).toEqual([[800, 5400], "capture", [800, 600]]);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   describe("screenshot --scale", () => {
     const ONE_PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
     const ihdr = (b: Uint8Array) => {

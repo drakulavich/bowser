@@ -69,10 +69,11 @@ interface DaemonOps {
   /** false: the element is a checked radio, left checked (F20). */
   uncheck: { args: [selector: string, doc?: string, timeoutMs?: number]; result: boolean | Gone };
   /** The daemon writes the image to `path` and returns `{ path }`. A `scale` above
-   *  the window's pixel ratio writes nothing and returns `{ dpr }` (#191).
+   *  the window's pixel ratio writes nothing and returns `{ dpr }` (#191). With
+   *  a `height` the viewport has that height for the capture alone.
    *  `fontsLoading` says the 5 s wait for web fonts ran out (#194). */
   screenshot: {
-    args: [path: string, scale?: number];
+    args: [path: string, scale?: number, height?: number];
     result: { path: string; fontsLoading?: true } | { dpr: number };
   };
   resize: { args: [width: number, height: number]; result: void };

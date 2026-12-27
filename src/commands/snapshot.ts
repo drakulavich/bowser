@@ -2,11 +2,12 @@
 
 import { resolve } from "node:path";
 import { str } from "../cli/parser.ts";
-import { markdownScript, READ_VIEWPORT, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
+import { markdownScript, READ_PAGE, READ_VIEWPORT, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
 import { screenshotFormat, type DaemonConnection } from "../daemon/protocol.ts";
 import { renderPage, renderTree, type SnapshotResult } from "../snapshot.ts";
 import { loadState, saveState } from "../state.ts";
 import { dialogsJson, liveSelector, loadRef, modalState, reply, replyPage, withClient, withPageClient, type CommandContext, type Command } from "./context.ts";
+import { MAX_VIEWPORT_SIDE } from "./interaction.ts";
 import { assertNavigated, normalizeUrl } from "./navigation.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { UserError } from "../errors.ts";
@@ -192,6 +193,20 @@ async function tooLargeToCapture(c: DaemonConnection): Promise<UserError | undef
   }
 }
 
+/** The page's height and the pixel ratio, or a UserError when WebKit cannot capture the page in one piece. */
+async function readFullPage(c: DaemonConnection): Promise<{ height: number; dpr: number }> {
+  const [width, height, dpr] = (await c.request("evaluate", [READ_PAGE])) as [number, number, number];
+  const fits = Math.min(MAX_VIEWPORT_SIDE, maxCaptureHeight(width, dpr));
+  if (height > fits) {
+    const why = height > MAX_VIEWPORT_SIDE ? `a side is at most ${MAX_VIEWPORT_SIDE}` : "its pixels would fill 4 GiB";
+    throw new UserError(
+      `screenshot: WebKit cannot capture a ${width}x${height} page at pixel ratio ${dpr} (${why}); ` +
+        `run 'bowser resize ${width} ${fits}' or smaller, then 'bowser screenshot' without --full-page`,
+    );
+  }
+  return { height, dpr };
+}
+
 /** --scale as a number, or a UserError: a decimal, finite and above 0. */
 function parseScale(raw: string): number {
   const n = Number(raw);
@@ -201,13 +216,13 @@ function parseScale(raw: string): number {
   return n;
 }
 
-export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: string; scale?: string } = {}): Promise<string> {
+export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: string; scale?: string; fullPage?: boolean } = {}): Promise<string> {
   checkFilename(opts.filename);
   const scale = opts.scale === undefined ? undefined : parseScale(opts.scale);
   if (opts.filename !== undefined && screenshotFormat(opts.filename) === undefined) {
     throw new UserError(`screenshot: --filename must end in .png, .jpg or .jpeg, got '${opts.filename}'`);
   }
-  // The viewport only, as playwright-cli without --full-page. The default name auto-increments so repeated screenshots
+  // The default name auto-increments so repeated screenshots
   // don't clobber each other; an explicit --filename writes exactly there.
   const filename = opts.filename ?? (await nextAvailablePath(`screenshot-${ctx.session}.png`, (p) => Bun.file(p).exists()));
   // Resolve against the CLI's cwd and let the daemon write the file. The daemon
@@ -215,9 +230,10 @@ export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: stri
   // shipped back over the socket — so we hand it an absolute target path.
   const abs = resolve(process.cwd(), filename);
   return withClient(ctx, async (c) => {
+    const page = opts.fullPage ? await readFullPage(c) : undefined;
     let res;
     try {
-      res = await c.request("screenshot", scale === undefined ? [abs] : [abs, scale]);
+      res = await c.request("screenshot", page ? [abs, scale ?? page.dpr, page.height] : scale === undefined ? [abs] : [abs, scale]);
     } catch (err) {
       throw (await tooLargeToCapture(c)) ?? err;
     }
@@ -262,12 +278,13 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "screenshot",
-    summary: "Save a PNG or JPEG screenshot of the viewport",
+    summary: "Save a PNG or JPEG screenshot of the viewport, or of the whole page with --full-page",
     positional: [],
     flags: [
       { name: "filename", kind: "string" },
       { name: "scale", kind: "string" },
+      { name: "full-page", kind: "boolean" },
     ],
-    run: (ctx, a) => cmdScreenshot(ctx, { filename: str(a.flags, "filename"), scale: str(a.flags, "scale") }),
+    run: (ctx, a) => cmdScreenshot(ctx, { filename: str(a.flags, "filename"), scale: str(a.flags, "scale"), fullPage: Boolean(a.flags["full-page"]) }),
   },
 ];

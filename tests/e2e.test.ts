@@ -96,6 +96,24 @@ runOrSkip("e2e: real browser", () => {
     expect(h).toBeLessThan(5000 * dpr!);
   }, 30_000);
 
+  test("screenshot --full-page captures down to the page's last row and puts the viewport back", async () => {
+    const tall = `<!doctype html><body style="margin:0"><div style="height:5000px;background:#fff"></div><div style="height:20px;background:#f00"></div>`;
+    await cmdOpen({ session, json: false }, `data:text/html,${encodeURIComponent(tall)}`);
+    const size = () => cmdEval({ session, json: false }, "innerWidth + 'x' + innerHeight");
+    const before = await size();
+    const file = join(tmp, "e2e-full.png");
+    const out = await cmdScreenshot({ session, json: false }, { filename: file, fullPage: true, scale: "1" });
+    expect(out).toBe(`wrote ${file} (${before.split("x")[0]}×5020)`);
+    expect(await size()).toBe(before);
+    // The PNG goes back into the page, which reads the pixel at row 5010.
+    const shown = `data:image/png;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`;
+    const pixel = await cmdRunCode(
+      { session, json: false },
+      `const i = new Image(); i.src = "${shown}"; await i.decode(); const c = new OffscreenCanvas(1, 1).getContext("2d"); c.drawImage(i, -5, -5010); return [...c.getImageData(0, 0, 1, 1).data].map((v) => (v > 200 ? 1 : v < 60 ? 0 : v)).join()`,
+    );
+    expect(pixel).toBe("1,0,0,1");
+  }, 30_000);
+
   test("screenshot --scale=1 writes the viewport's CSS size", async () => {
     await cmdOpen({ session, json: false }, dataUrl);
     await cmdResize({ session, json: false }, "300", "200");
