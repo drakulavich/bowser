@@ -2,7 +2,7 @@
 // under `bun run typecheck` (tsconfig includes tests/); the single runtime
 // test only keeps bun from reporting an empty file.
 import { describe, expect, test } from "bun:test";
-import type { DaemonConnection, Op, ResultOf } from "../src/daemon/protocol.ts";
+import type { DaemonConnection, Op, ResultOf, TooTall } from "../src/daemon/protocol.ts";
 
 declare const c: DaemonConnection;
 
@@ -11,7 +11,7 @@ async function typeChecks(): Promise<void> {
   const version: string = await c.request("ping");
   const st: { url: string; title: string } = await c.request("state", []);
   // Results are typed without casts.
-  const shot: { path: string; fontsLoading?: true } | { dpr: number } | string = await c.request("screenshot", ["/tmp/x.png"]);
+  const shot: { path: string; fontsLoading?: true } | { dpr: number } | TooTall | string = await c.request("screenshot", ["/tmp/x.png"]);
   const r: unknown = await c.request("evaluate", ["1"]);
   void [version, st, shot, r];
 

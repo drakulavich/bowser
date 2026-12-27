@@ -24,7 +24,10 @@ import {
   IS_URGENT,
   isGone,
   pngSize,
+  MAX_VIEWPORT_SIDE,
+  maxCaptureHeight,
   screenshotFormat,
+  type TooTall,
   type ArgsOf,
   type DaemonRequest,
   type DaemonResponse,
@@ -36,7 +39,7 @@ import {
 } from "./protocol.ts";
 import { pidPath, socketPath } from "./client.ts";
 import { claimSession } from "./pidfile.ts";
-import { AWAIT_FONTS, dialogAnswerScript, dialogSyncScript, READ_VIEWPORT, waitForScript, withDialogShim } from "../page-scripts.ts";
+import { AWAIT_FONTS, dialogAnswerScript, dialogSyncScript, READ_PAGE, READ_VIEWPORT, waitForScript, withDialogShim } from "../page-scripts.ts";
 
 /** What the daemon knows that the page cannot be asked for. `url` and `title`
  *  are deliberately NOT here: they are read live from the page on every
@@ -356,15 +359,17 @@ const handlers: Handlers = {
     if (isGone(answer)) return answer;
   },
   uncheck: (browser, selector, doc, timeoutMs) => browser.setChecked(selector, false, doc, timeoutMs),
-  screenshot: async (browser, path, scale, height) => {
+  screenshot: async (browser, path, scale, fullPage) => {
     // The daemon writes the PNG itself so the ~140 KB base64 never crosses the socket.
     const fontsLoading = (await browser.evaluate(AWAIT_FONTS)) === true;
     let dpr: number | undefined;
-    if (scale !== undefined) {
+    if (typeof scale === "number") {
       dpr = ((await browser.evaluate(READ_VIEWPORT)) as [number, number, number])[2];
       if (scale > dpr) return { dpr };
     }
-    let png: Uint8Array = Buffer.from(await (height === undefined ? browser.screenshot() : captureAtHeight(browser, height)), "base64");
+    const shot = fullPage ? await captureFullPage(browser) : await browser.screenshot();
+    if (typeof shot !== "string") return shot;
+    let png: Uint8Array = Buffer.from(shot, "base64");
     if (dpr !== undefined && scale !== dpr) png = await scalePng(png, scale! / dpr);
     if (screenshotFormat(path) === "jpeg") png = await new Bun.Image(png).jpeg().bytes();
     await Bun.write(path, png);
@@ -377,8 +382,10 @@ const handlers: Handlers = {
 };
 
 /** Here, not in the CLI: the viewport comes back also when the command times out or is killed. */
-async function captureAtHeight(browser: Browser, height: number): Promise<string> {
-  const [width, before] = (await browser.evaluate(READ_VIEWPORT)) as [number, number, number];
+async function captureFullPage(browser: Browser): Promise<string | TooTall> {
+  const [width, before, dpr, height] = (await browser.evaluate(READ_PAGE)) as [number, number, number, number];
+  const fits = Math.min(MAX_VIEWPORT_SIDE, maxCaptureHeight(width, dpr));
+  if (height > fits) return { tooTall: { width, height, dpr, fits } };
   try {
     await browser.resize(width, height);
     return await browser.screenshot();

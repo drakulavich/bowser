@@ -125,6 +125,9 @@ describe("screenshot is documented as the viewport, or the page with --full-page
       expect(row).toContain("--full-page");
     }
   });
+  test("no doc says a screenshot is always the full page", () => {
+    for (const doc of [README, SKILL, DETAILS]) expect(doc).not.toMatch(/Full-page (screenshot|only)|(is|are)\s+full-page/i);
+  });
 });
 
 // The Bun floor is engines.bun in package.json; the runtime guard reads it

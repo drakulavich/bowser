@@ -3,7 +3,7 @@
 // its kind, then act on the liveSelector the page returns for it.
 
 import { fillScript, type FillOutcome } from "../page-scripts.ts";
-import type { KeyModifier } from "../daemon/protocol.ts";
+import { MAX_VIEWPORT_SIDE, type KeyModifier } from "../daemon/protocol.ts";
 import type { Ref } from "../state.ts";
 import {
   acted,
@@ -231,11 +231,6 @@ export async function cmdUncheck(ctx: CommandContext, ref: string): Promise<stri
     return replyPage(ctx, c, { ok: true, ref, element: element(target) }, `unchecked ${ref}`);
   });
 }
-
-/** The largest side `Bun.WebView` accepts. Measured on WebKit, Bun 1.4.2:
- *  `resize 16385 100` failed in the daemon with `The value of "width" is out
- *  of range. It must be >= 1 and <= 16384` (F22). */
-export const MAX_VIEWPORT_SIDE = 16384;
 
 export async function cmdResize(ctx: CommandContext, widthArg: string, heightArg: string): Promise<string> {
   const width = Number(widthArg);

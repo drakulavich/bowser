@@ -784,8 +784,9 @@ export const READ_TITLE = "document.title";
 /** The viewport in CSS pixels and the pixel ratio: what a failed
  *  screenshot checks against WebKit's capture limit (#69). */
 export const READ_VIEWPORT = "[innerWidth, innerHeight, devicePixelRatio]";
-/** As READ_VIEWPORT, with the page's height: what `screenshot --full-page` captures. */
-export const READ_PAGE = "[innerWidth, Math.max(innerHeight, document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0), devicePixelRatio]";
+/** As READ_VIEWPORT, then the page's height: what `screenshot --full-page` captures. */
+export const READ_PAGE =
+  "[innerWidth, innerHeight, devicePixelRatio, Math.max(innerHeight, document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0)]";
 /** Waits for the web fonts the page has asked for, at most 5 s, and answers
  *  whether they were still loading (#194). The timer runs in the page: the
  *  browser queues evaluates, so one cut short daemon-side would still hold the
