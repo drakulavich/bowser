@@ -497,6 +497,7 @@ describe("URL normalization in open and goto", () => {
     ["about:blank", "about:blank"],
     ["data:text/html,<p>hi</p>", "data:text/html,<p>hi</p>"],
     ["file:///tmp/x.html", "file:///tmp/x.html"],
+    ["blob:https://example.com/abc", "blob:https://example.com/abc"],
   ];
   for (const cmd of ["open", "goto"] as const) {
     for (const [typed, sent] of table) {
@@ -527,9 +528,9 @@ describe("a URL that opens no page is refused before any browser starts", () => 
           connected = true;
           return fakeClient({});
         };
-        await expect(run(["-s", cmd === "markdown" ? "default" : session, cmd, typed], { connect })).rejects.toThrow(
-          `usage: '${scheme}' addresses open no page; bowser opens http, https, file, data, about and blob`,
-        );
+        const err = await run(["-s", cmd === "markdown" ? "default" : session, cmd, typed], { connect }).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(UserError);
+        expect((err as Error).message).toBe(`usage: '${scheme}' addresses open no page; bowser opens http, https, file, data, about and blob`);
         expect(connected).toBe(false);
       });
     }
