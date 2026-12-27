@@ -133,21 +133,22 @@ export async function cmdGoto(ctx: CommandContext, typed: string): Promise<strin
   });
 }
 
-const WAIT_FOR_USAGE = "usage: bowser wait-for --url <part> or bowser wait-for --text <text>";
+const WAIT_FOR_USAGE = "usage: bowser wait-for --url <part>, --text <text> or --text-gone <text>, one of them";
 
-/** Wait until the page's URL or its visible text contains a value (#114). */
-export async function cmdWaitFor(ctx: CommandContext, opts: { url?: string; text?: string }): Promise<string> {
-  if ((opts.url === undefined) === (opts.text === undefined)) throw new UserError(WAIT_FOR_USAGE);
-  const kind = opts.url !== undefined ? "url" : "text";
-  const value = (opts.url ?? opts.text)!;
+/** Wait until the page's URL or its visible text contains a value (#114), or the text no longer does. */
+export async function cmdWaitFor(ctx: CommandContext, opts: { url?: string; text?: string; textGone?: string }): Promise<string> {
+  if ([opts.url, opts.text, opts.textGone].filter((v) => v !== undefined).length !== 1) throw new UserError(WAIT_FOR_USAGE);
+  const kind = opts.url !== undefined ? "url" : opts.text !== undefined ? "text" : "text-gone";
+  const value = (opts.url ?? opts.text ?? opts.textGone)!;
   if (!value) throw new UserError(WAIT_FOR_USAGE);
   const prev = (await loadState(ctx.session)) ?? emptyState(ctx.session);
   const started = Date.now();
   return withPageClient(ctx, async (c) => {
     const { met, url, title } = await c.request("waitFor", [kind, value]);
     if (!met) {
-      const what = kind === "url" ? `URL containing '${value}'` : `text ${JSON.stringify(value)}`;
-      throw new Error(`wait-for: no ${what} after ${Date.now() - started}ms; the page is at ${url}`);
+      const text = JSON.stringify(value);
+      const what = { url: `no URL containing '${value}'`, text: `no text ${text}`, "text-gone": `text ${text} still there` }[kind];
+      throw new Error(`wait-for: ${what} after ${Date.now() - started}ms; the page is at ${url}`);
     }
     await syncState(prev, { url, title });
     return replyPage(ctx, c, { ok: true, url }, url);
@@ -447,13 +448,14 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "wait-for",
-    summary: "Wait until the page URL or its visible text contains a value",
+    summary: "Wait until the page URL or its visible text contains a value, or until a text is gone",
     positional: [],
     flags: [
       { name: "url", kind: "string" },
       { name: "text", kind: "string" },
+      { name: "text-gone", kind: "string" },
     ],
-    run: (ctx, a) => cmdWaitFor(ctx, { url: str(a.flags, "url"), text: str(a.flags, "text") }),
+    run: (ctx, a) => cmdWaitFor(ctx, { url: str(a.flags, "url"), text: str(a.flags, "text"), textGone: str(a.flags, "text-gone") }),
   },
   {
     name: "close",

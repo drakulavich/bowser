@@ -2972,11 +2972,11 @@ describe("markdown <url>", () => {
 });
 
 describe("wait-for (#114)", () => {
-  const USAGE = "usage: bowser wait-for --url <part> or bowser wait-for --text <text>";
+  const USAGE = "usage: bowser wait-for --url <part>, --text <text> or --text-gone <text>, one of them";
 
-  test("both flags, neither, or an empty value is a usage error, with no request", async () => {
+  test("two flags, none, or an empty value is a usage error, with no request", async () => {
     const c = fakeClient({});
-    for (const opts of [{}, { url: "/a", text: "b" }, { url: "" }, { text: "" }]) {
+    for (const opts of [{}, { url: "/a", text: "b" }, { text: "b", textGone: "b" }, { url: "" }, { text: "" }, { textGone: "" }]) {
       const err = await cmdWaitFor({ ...ctx(), connect: async () => c }, opts).then(
         () => undefined,
         (e: unknown) => e,
@@ -3002,6 +3002,14 @@ describe("wait-for (#114)", () => {
     const m = (err as Error).message.match(/^wait-for: no text "it's \\"done\\"" after (\d+)ms; the page is at https:\/\/x\/home$/);
     expect(Number(m?.[1])).toBeGreaterThanOrEqual(200);
     expect(Number(m?.[1])).toBeLessThan(10_000);
+  });
+
+  test("--text-gone sends its own check, and a text that stayed is named with the wait and the page", async () => {
+    const c = fakeClient({ waitFor: () => ({ met: false, url: "https://x/home", title: "Home" }) });
+    const err = await run(["wait-for", "--text-gone", "Loading…", "-s", session], { connect: async () => c }).catch((e: unknown) => e);
+    expect(c.calls).toContainEqual(["waitFor", ["text-gone", "Loading…"]]);
+    expect(err).not.toBeInstanceOf(UserError);
+    expect((err as Error).message).toMatch(/^wait-for: text "Loading…" still there after \d+ms; the page is at https:\/\/x\/home$/);
   });
 
   test("a check that held prints the URL and saves the page to the session state", async () => {

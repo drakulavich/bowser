@@ -929,8 +929,10 @@ export const TYPE_TARGET_MARK = `(() => { const el = document.activeElement; win
 export const TYPE_TARGET_FOCUSED = `document.activeElement === window[Symbol.for('bowser.typeTarget')]`;
 
 /** wait-for's check (#114); the value goes in as JSON, never spliced as text. */
-export function waitForScript(kind: "url" | "text", value: string): string {
+export function waitForScript(kind: "url" | "text" | "text-gone", value: string): string {
   const needle = JSON.stringify(value);
+  // No body yet is a page still loading, not one whose text is gone.
+  if (kind === "text-gone") return `document.body !== null && !document.body.innerText.includes(${needle})`;
   return kind === "url" ? `location.href.includes(${needle})` : `(document.body?.innerText ?? '').includes(${needle})`;
 }
 

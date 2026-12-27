@@ -13,8 +13,9 @@ A CLI that drives a real headless WebKit browser (macOS only) through shell comm
 1. `bowser open <url>`: start the session and navigate.
 2. `bowser snapshot`: print the page's aria tree with `eN` refs.
 3. `bowser click eN` / `bowser fill eN "text"` / `bowser press Enter`: act on refs.
-4. Snapshot again whenever the page changes.
-5. `bowser close` when done.
+4. When the result comes later, wait for it, never `sleep`: `bowser wait-for --text <result>`, or `--text-gone <the loading text>` when you cannot know the result.
+5. Snapshot again whenever the page changes.
+6. `bowser close` when done.
 
 To only read a page, run `bowser markdown <url>`: one command, with no `open` before it and no `close` after. In an open session, `bowser markdown` costs a fraction of a snapshot; `bowser markdown eN` reads one section. On a claude.ai Markdown artifact it prints the artifact's own Markdown, and on a YouTube video with captions its transcript.
 
@@ -24,7 +25,7 @@ To only read a page, run `bowser markdown <url>`: one command, with no `open` be
 | --- | --- |
 | `bowser open [url] [--persistent] [--profile=dir]` | Start a session; `--persistent` keeps cookies and storage across `close` |
 | `bowser goto <url>` | Navigate in the session (adds `https://`, or `http://` for localhost) |
-| `bowser wait-for --url <part>` / `--text <text>` | Wait until the URL or the visible text contains the value, after a click whose result comes later |
+| `bowser wait-for --url <part>` / `--text <text>` / `--text-gone <text>` | Wait until the URL or the visible text contains the value, or the text is gone, after a click whose result comes later. The button's own label is visible text too |
 | `bowser snapshot [--filename=f] [--depth=N]` | Aria tree with refs; `--depth` limits levels |
 | `bowser markdown [ref] [--filename=f] [--link-text]` / `markdown <url>` | The page, one element, or a URL read without a session, as Markdown; `--link-text` drops link URLs |
 | `bowser click <ref>` | Click |
@@ -96,6 +97,7 @@ bowser -s=app snapshot
 bowser -s=app fill e1 "me@example.com"
 op read op://vault/app/password | bowser -s=app fill e2 --stdin
 bowser -s=app click e3
+bowser -s=app wait-for --text-gone 'Signing in'
 bowser -s=app snapshot | grep -i 'balance'
 bowser -s=app close
 ```
