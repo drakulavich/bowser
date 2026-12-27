@@ -6,7 +6,7 @@ The [command reference](https://github.com/drakulavich/bowser/blob/main/README.m
 
 `goto <url>`
 
-Navigate within current session. For `open` and `goto` alike, a URL without a scheme gets one, as in `playwright-cli`: `http://` for `localhost`, `127.0.0.1` and `[::1]` (`localhost:3000/x` → `http://localhost:3000/x`), `https://` for any other host (`example.com` → `https://example.com`). A URL with a scheme (`http:`, `file:`, `about:`, `data:`, …) is used as typed. Unlike `playwright-cli`, `127.0.0.1` gets `http://`, not `https://`. Both wait for the page's `load` event. When the page has been parsed but `load` has not come 5 s later (an image, font or script that never finishes), they answer with the page as it is. The next command that acts on the page or leaves it stops the loads still running first; what had not loaded by then stays missing.
+Navigate within current session. For `open` and `goto` alike, a URL without a scheme gets one, as in `playwright-cli`: `http://` for `localhost`, `127.0.0.1` and `[::1]` (`localhost:3000/x` → `http://localhost:3000/x`), `https://` for any other host (`example.com` → `https://example.com`). A URL with the scheme `http:`, `https:`, `file:`, `data:`, `about:` or `blob:` is used as typed; any other (`mailto:`, `tel:`, `javascript:`) opens no page, or starts another app, and is refused with exit 1. Unlike `playwright-cli`, `127.0.0.1` gets `http://`, not `https://`. Both wait for the page's `load` event. When the page has been parsed but `load` has not come 5 s later (an image, font or script that never finishes), they answer with the page as it is. The next command that acts on the page or leaves it stops the loads still running first; what had not loaded by then stays missing.
 
 ## markdown
 

@@ -497,8 +497,7 @@ describe("URL normalization in open and goto", () => {
     ["about:blank", "about:blank"],
     ["data:text/html,<p>hi</p>", "data:text/html,<p>hi</p>"],
     ["file:///tmp/x.html", "file:///tmp/x.html"],
-    ["mailto:someone@example.com", "mailto:someone@example.com"],
-    ["tel:5551234", "tel:5551234"],
+    ["blob:https://example.com/abc", "blob:https://example.com/abc"],
   ];
   for (const cmd of ["open", "goto"] as const) {
     for (const [typed, sent] of table) {
@@ -507,6 +506,32 @@ describe("URL normalization in open and goto", () => {
         const out = await run(["-s", session, cmd, typed], { connect: async () => c });
         expect(c.calls.filter(([op]) => op === "navigate")).toEqual([["navigate", [sent]]]);
         expect(out).toContain(sent);
+      });
+    }
+  }
+});
+
+// #368: WebKit starts the app registered for such a scheme and never answers the navigation.
+describe("a URL that opens no page is refused before any browser starts", () => {
+  const refused: Array<[string, string]> = [
+    ["mailto:someone@example.com", "mailto:"],
+    [" MAILTO:someone@example.com", "mailto:"],
+    ["tel:5551234", "tel:"],
+    ["zoommtg://zoom.us/join", "zoommtg:"],
+    ["javascript:void 0", "javascript:"],
+  ];
+  for (const cmd of ["open", "goto", "markdown"]) {
+    for (const [typed, scheme] of refused) {
+      test(`${cmd} ${typed}`, async () => {
+        let connected = false;
+        const connect = async () => {
+          connected = true;
+          return fakeClient({});
+        };
+        const err = await run(["-s", cmd === "markdown" ? "default" : session, cmd, typed], { connect }).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(UserError);
+        expect((err as Error).message).toBe(`usage: '${scheme}' addresses open no page; bowser opens http, https, file, data, about and blob`);
+        expect(connected).toBe(false);
       });
     }
   }
