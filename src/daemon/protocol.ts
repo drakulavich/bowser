@@ -69,13 +69,11 @@ interface DaemonOps {
   /** false: the element is a checked radio, left checked (F20). */
   uncheck: { args: [selector: string, doc?: string, timeoutMs?: number]; result: boolean | Gone };
   /** The daemon writes the image to `path` and returns `{ path }`. A `scale` above
-   *  the window's pixel ratio writes nothing and returns `{ dpr }` (#191). With
-   *  `fullPage` the viewport has the page's height for the capture alone; a page
-   *  WebKit cannot capture in one piece writes nothing and returns `{ tooTall }`.
+   *  the window's pixel ratio writes nothing and returns `{ dpr }` (#191).
    *  `fontsLoading` says the 5 s wait for web fonts ran out (#194). */
   screenshot: {
-    args: [path: string, scale?: number | null, fullPage?: boolean];
-    result: { path: string; fontsLoading?: true } | { dpr: number } | TooTall;
+    args: [path: string, scale?: number];
+    result: { path: string; fontsLoading?: true } | { dpr: number };
   };
   resize: { args: [width: number, height: number]; result: void };
   back: { args: []; result: void };
@@ -84,9 +82,6 @@ interface DaemonOps {
   /** Poll until the URL or the page text contains `value`, or the text no longer does, up to the request's deadline (#114). */
   waitFor: { args: [kind: "url" | "text" | "text-gone", value: string]; result: { met: boolean; url: string; title: string } };
 }
-
-/** The page's size, and the tallest capture that fits at its width. */
-export type TooTall = { tooTall: { width: number; height: number; dpr: number; fits: number } };
 
 export type Op = keyof DaemonOps;
 export type ArgsOf<O extends Op> = DaemonOps[O]["args"];
@@ -160,31 +155,4 @@ export function screenshotFormat(path: string): "png" | "jpeg" | undefined {
 export function pngSize(png: Uint8Array): [number, number] {
   const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
   return [v.getUint32(16), v.getUint32(20)];
-}
-
-/** The largest side `Bun.WebView` accepts. Measured on WebKit, Bun 1.4.2:
- *  `resize 16385 100` failed in the daemon with `The value of "width" is out
- *  of range. It must be >= 1 and <= 16384` (F22). */
-export const MAX_VIEWPORT_SIDE = 16384;
-
-/** The tallest viewport, in CSS pixels, that WebKit still captures at this
- *  width. WebKit refuses a capture whose pixel buffer reaches 4 GiB (2^30
- *  pixels at 4 bytes each), with rows padded to 32 pixels, and says only
- *  "An unknown error occurred" (#69). Measured on Bun 1.4.2 at pixel ratio
- *  2, one fresh view per probe: at height 16384 the widest capture is 16368
- *  and 16369 fails; at width 16384 the tallest is 16383. No Bun.WebView
- *  option lowers the scale, so a larger viewport cannot be captured. */
-export function maxCaptureHeight(width: number, dpr: number): number {
-  // An invalid scale factor predicts nothing: no limit, so the capture keeps
-  // its own error (a negative one would also never end the loop below).
-  if (!Number.isFinite(dpr) || dpr <= 0) return Number.POSITIVE_INFINITY;
-  // WebKit rounds CSS dimensions to device pixels before padding each row.
-  const rowPixels = Math.ceil(Math.round(width * dpr) / 32) * 32;
-  const maxPixelHeight = Math.floor((2 ** 30 - 1) / rowPixels);
-  let height = Math.floor(maxPixelHeight / dpr);
-  // Keep the suggested CSS height aligned with the same nearest-pixel
-  // rounding: floor(maxPixelHeight / dpr) can reject one capturable pixel.
-  while (Math.round((height + 1) * dpr) <= maxPixelHeight) height++;
-  while (Math.round(height * dpr) > maxPixelHeight) height--;
-  return height;
 }

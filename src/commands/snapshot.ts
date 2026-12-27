@@ -3,7 +3,7 @@
 import { resolve } from "node:path";
 import { str } from "../cli/parser.ts";
 import { markdownScript, READ_VIEWPORT, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
-import { MAX_VIEWPORT_SIDE, maxCaptureHeight, screenshotFormat, type DaemonConnection } from "../daemon/protocol.ts";
+import { screenshotFormat, type DaemonConnection } from "../daemon/protocol.ts";
 import { renderPage, renderTree, type SnapshotResult } from "../snapshot.ts";
 import { loadState, saveState } from "../state.ts";
 import { dialogsJson, liveSelector, loadRef, modalState, reply, replyPage, withClient, withPageClient, type CommandContext, type Command } from "./context.ts";
@@ -153,6 +153,28 @@ export async function nextAvailablePath(base: string, exists: (p: string) => Pro
   }
 }
 
+/** The tallest viewport, in CSS pixels, that WebKit still captures at this
+ *  width. WebKit refuses a capture whose pixel buffer reaches 4 GiB (2^30
+ *  pixels at 4 bytes each), with rows padded to 32 pixels, and says only
+ *  "An unknown error occurred" (#69). Measured on Bun 1.4.2 at pixel ratio
+ *  2, one fresh view per probe: at height 16384 the widest capture is 16368
+ *  and 16369 fails; at width 16384 the tallest is 16383. No Bun.WebView
+ *  option lowers the scale, so a larger viewport cannot be captured. */
+export function maxCaptureHeight(width: number, dpr: number): number {
+  // An invalid scale factor predicts nothing: no limit, so the capture keeps
+  // its own error (a negative one would also never end the loop below).
+  if (!Number.isFinite(dpr) || dpr <= 0) return Number.POSITIVE_INFINITY;
+  // WebKit rounds CSS dimensions to device pixels before padding each row.
+  const rowPixels = Math.ceil(Math.round(width * dpr) / 32) * 32;
+  const maxPixelHeight = Math.floor((2 ** 30 - 1) / rowPixels);
+  let height = Math.floor(maxPixelHeight / dpr);
+  // Keep the suggested CSS height aligned with the same nearest-pixel
+  // rounding: floor(maxPixelHeight / dpr) can reject one capturable pixel.
+  while (Math.round((height + 1) * dpr) <= maxPixelHeight) height++;
+  while (Math.round(height * dpr) > maxPixelHeight) height--;
+  return height;
+}
+
 /** The error to show instead of a failed capture's, when the viewport is
  *  past WebKit's capture limit; undefined when it is not, or when the page
  *  does not answer. */
@@ -179,13 +201,13 @@ function parseScale(raw: string): number {
   return n;
 }
 
-export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: string; scale?: string; fullPage?: boolean } = {}): Promise<string> {
+export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: string; scale?: string } = {}): Promise<string> {
   checkFilename(opts.filename);
   const scale = opts.scale === undefined ? undefined : parseScale(opts.scale);
   if (opts.filename !== undefined && screenshotFormat(opts.filename) === undefined) {
     throw new UserError(`screenshot: --filename must end in .png, .jpg or .jpeg, got '${opts.filename}'`);
   }
-  // The default name auto-increments so repeated screenshots
+  // The viewport only, as playwright-cli without --full-page. The default name auto-increments so repeated screenshots
   // don't clobber each other; an explicit --filename writes exactly there.
   const filename = opts.filename ?? (await nextAvailablePath(`screenshot-${ctx.session}.png`, (p) => Bun.file(p).exists()));
   // Resolve against the CLI's cwd and let the daemon write the file. The daemon
@@ -195,20 +217,12 @@ export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: stri
   return withClient(ctx, async (c) => {
     let res;
     try {
-      res = await c.request("screenshot", opts.fullPage ? [abs, scale ?? null, true] : scale === undefined ? [abs] : [abs, scale]);
+      res = await c.request("screenshot", scale === undefined ? [abs] : [abs, scale]);
     } catch (err) {
       throw (await tooLargeToCapture(c)) ?? err;
     }
     if ("dpr" in res) {
       throw new UserError(`screenshot: --scale=${scale} needs a display at pixel ratio ${scale} or more; this one is ${res.dpr}`);
-    }
-    if ("tooTall" in res) {
-      const { width, height, dpr, fits } = res.tooTall;
-      const why = height > MAX_VIEWPORT_SIDE ? `a side is at most ${MAX_VIEWPORT_SIDE}` : "its pixels would fill 4 GiB";
-      throw new UserError(
-        `screenshot: WebKit cannot capture a ${width}x${height} page at pixel ratio ${dpr} (${why}); ` +
-          `run 'bowser resize ${width} ${fits}' or smaller, then 'bowser screenshot' without --full-page`,
-      );
     }
     const { width, height } = await Bun.file(abs).image().metadata();
     // The absolute path, for the same reason as snapshot --filename.
@@ -248,13 +262,12 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "screenshot",
-    summary: "Save a PNG or JPEG screenshot of the viewport, or of the whole page with --full-page",
+    summary: "Save a PNG or JPEG screenshot of the viewport",
     positional: [],
     flags: [
       { name: "filename", kind: "string" },
       { name: "scale", kind: "string" },
-      { name: "full-page", kind: "boolean" },
     ],
-    run: (ctx, a) => cmdScreenshot(ctx, { filename: str(a.flags, "filename"), scale: str(a.flags, "scale"), fullPage: Boolean(a.flags["full-page"]) }),
+    run: (ctx, a) => cmdScreenshot(ctx, { filename: str(a.flags, "filename"), scale: str(a.flags, "scale") }),
   },
 ];

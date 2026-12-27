@@ -1934,45 +1934,6 @@ describe("screenshot", () => {
   });
 });
 
-describe("screenshot --full-page", () => {
-  const shoot = (c: ReturnType<typeof fakeClient>, opts: { scale?: string } = {}) =>
-    cmdScreenshot({ ...ctx(), connect: async () => c }, { filename: join(tmp, "full.png"), fullPage: true, ...opts });
-
-  test("the daemon is asked for the whole page, with the scale when one is given", async () => {
-    for (const [scale, sent] of [
-      [undefined, null],
-      ["1", 1],
-    ] as const) {
-      const c = fakeClient();
-      expect(await shoot(c, { scale })).toBe(`wrote ${join(tmp, "full.png")} (1×1)`);
-      expect(c.calls).toEqual([["screenshot", [join(tmp, "full.png"), sent, true]]]);
-    }
-  });
-
-  test("a page past WebKit's limits is a UserError naming the size that fits", async () => {
-    for (const [tooTall, message] of [
-      [
-        { width: 1280, height: 16385, dpr: 2, fits: 16384 },
-        "screenshot: WebKit cannot capture a 1280x16385 page at pixel ratio 2 (a side is at most 16384); run 'bowser resize 1280 16384' or smaller, then 'bowser screenshot' without --full-page",
-      ],
-      [
-        { width: 16384, height: 16384, dpr: 2, fits: 16383 },
-        "screenshot: WebKit cannot capture a 16384x16384 page at pixel ratio 2 (its pixels would fill 4 GiB); run 'bowser resize 16384 16383' or smaller, then 'bowser screenshot' without --full-page",
-      ],
-    ] as const) {
-      const err = await shoot(fakeClient({ screenshot: () => ({ tooTall }) })).catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(UserError);
-      expect((err as Error).message).toBe(message);
-    }
-  });
-
-  test("the flag reaches the command", async () => {
-    const c = fakeClient();
-    await run(["screenshot", "--full-page", `--filename=${join(tmp, "full.png")}`, "-s", session], { connect: async () => c });
-    expect(c.calls.find(([op]) => op === "screenshot")![1]).toEqual([join(tmp, "full.png"), null, true]);
-  });
-});
-
 describe("screenshot --scale", () => {
   const ONE_PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const pngB64 = async (w: number, h: number) => Buffer.from(await new Bun.Image(ONE_PX).resize(w, h, { fit: "fill" }).png().bytes()).toString("base64");

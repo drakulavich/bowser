@@ -12,7 +12,7 @@ import { createGate } from "../src/daemon/gate.ts";
 import { createSerializer } from "../src/serialize.ts";
 import { waitFor } from "./helpers/daemons.ts";
 import { manualClock } from "./helpers/manual-clock.ts";
-import { AWAIT_FONTS, READ_PAGE, READ_VIEWPORT } from "../src/page-scripts.ts";
+import { AWAIT_FONTS, READ_VIEWPORT } from "../src/page-scripts.ts";
 
 function fakeBrowser(over: Partial<Browser> = {}): Browser & { calls: Array<[string, unknown[]]> } {
   const calls: Array<[string, unknown[]]> = [];
@@ -198,70 +198,6 @@ describe("createHandler", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
-
-  describe("screenshot --full-page", () => {
-    /** A browser at 800×600, ratio 2, whose page is `before` until the font wait and `after` from then on. */
-    function growing(before: [w: number, h: number], after: [w: number, h: number], capture: () => Promise<string>) {
-      const steps: unknown[] = [];
-      let [width, height] = before;
-      const b = fakeBrowser({
-        evaluate: async (expr: string) => {
-          if (expr === AWAIT_FONTS) [width, height] = after;
-          if (expr === READ_VIEWPORT) return [width, 600, 2];
-          return expr === READ_PAGE ? [width, 600, 2, height] : false;
-        },
-        resize: async (w, h) => void steps.push([w, h]),
-        screenshot: () => {
-          steps.push("capture");
-          return capture();
-        },
-      });
-      return { b, steps };
-    }
-    async function shoot(b: Browser, scale: number | null = null) {
-      const dir = await mkdtemp(join(tmpdir(), "bowser-handler-"));
-      try {
-        return await createHandler(b)(req("screenshot", [join(dir, "full.png"), scale, true]));
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
-    }
-
-    test("the viewport comes back only once the capture has settled, also when it fails", async () => {
-      for (const fails of [false, true]) {
-        const shot = Promise.withResolvers<string>();
-        const { b, steps } = growing([800, 5400], [800, 5400], () => shot.promise);
-        const res = shoot(b);
-        await waitFor(() => steps.includes("capture"));
-        await Bun.sleep(20);
-        expect(steps).toEqual([[800, 5400], "capture"]);
-        if (fails) shot.reject(new Error("An unknown error occurred"));
-        else shot.resolve("iVBORw0KGgo=");
-        expect((await res).ok).toBe(!fails);
-        expect(steps).toEqual([[800, 5400], "capture", [800, 600]]);
-      }
-    });
-
-    test("a page that grows during the font wait is captured at its new size", async () => {
-      const { b, steps } = growing([800, 1500], [900, 2500], async () => "iVBORw0KGgo=");
-      expect((await shoot(b, 2)).ok).toBe(true);
-      expect(steps).toEqual([[900, 2500], "capture", [900, 600]]);
-    });
-
-    test("a page that grows past a limit during the font wait is refused, and the viewport is not touched", async () => {
-      for (const [w, h, fits] of [
-        [800, 16385, 16384],
-        [16384, 16384, 16383],
-      ] as const) {
-        const { b, steps } = growing([800, 1500], [w, h], async () => "iVBORw0KGgo=");
-        expect(await shoot(b)).toEqual({ id: 7, ok: true, result: { tooTall: { width: w, height: h, dpr: 2, fits } } });
-        expect(steps).toEqual([]);
-      }
-      const fitting = growing([800, 1500], [800, 16384], async () => "iVBORw0KGgo=");
-      await shoot(fitting.b);
-      expect(fitting.steps[0]).toEqual([800, 16384]);
-    });
   });
 
   describe("screenshot --scale", () => {

@@ -1,7 +1,7 @@
 // Unit tests for the screenshot file name and capture height.
 import { describe, expect, test } from "bun:test";
-import { nextAvailablePath } from "../src/commands/snapshot.ts";
-import { maxCaptureHeight, screenshotFormat } from "../src/daemon/protocol.ts";
+import { maxCaptureHeight, nextAvailablePath } from "../src/commands/snapshot.ts";
+import { screenshotFormat } from "../src/daemon/protocol.ts";
 
 describe("screenshotFormat (#197)", () => {
   test(".png is PNG; .jpg and .jpeg are JPEG, in any case", () => {
