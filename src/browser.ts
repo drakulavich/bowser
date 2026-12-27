@@ -759,18 +759,13 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         loadWatch.over = true;
         // To the view, as below. A reload of a page held in parsing lands nothing, so the load is stopped instead (#363).
         const at = landed;
-        const stop = async () => {
-          await loadWatch?.read;
-          await view.evaluate(STOP_LOADING);
-        };
-        let timer: unknown;
-        await Promise.race([
-          stop().catch(() => {}),
-          new Promise<void>((r) => {
-            timer = clock.setTimeout(r, LOAD_READ_MS);
-          }),
-        ]);
-        clock.clearTimeout(timer);
+        const end = clock.now() + LOAD_READ_MS;
+        let waiting = true;
+        Promise.resolve(loadWatch.read)
+          .then(() => (waiting ? view.evaluate(STOP_LOADING) : undefined))
+          .catch(() => {});
+        await settle(at, () => clock.now() < end);
+        waiting = false;
         if (landed !== at) return true;
       }
       const before = landed;
