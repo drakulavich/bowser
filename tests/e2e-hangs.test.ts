@@ -597,6 +597,35 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
     openTimeout(30_000, 60_000),
   );
 
+  test("#367: open and goto to another fragment of the open page answer at once and keep the page's state", async () => {
+    const ctx = await openWith("hangfragment", 5000);
+    const file = join(tmp, "a page.html");
+    await Bun.write(file, HOME_PAGE);
+    for (const url of [`${base}/`, Bun.pathToFileURL(file).href]) {
+      await cmdGoto(ctx, url);
+      await cmdEval(ctx, "window.kept = 'yes'");
+      expect(await cmdGoto(ctx, `${url}#b`)).toBe(`navigated to ${url}#b`);
+      expect(await cmdOpen(ctx, `${url}#é`)).toBe(`opened ${url}#%C3%A9  "Home"`);
+      expect(await cmdEval(ctx, "window.kept + ' ' + location.href")).toBe(`yes ${url}#%C3%A9`);
+    }
+  }, 60_000);
+  test("#367: goto to a fragment whose hashchange handler opens a slow page answers once that page is there", async () => {
+    const ctx = await openWith("hanghashchange", 10_000);
+    await cmdEval(ctx, "void addEventListener('hashchange', () => { location.href = '/slow'; })");
+    expect(await cmdGoto(ctx, `${base}/#b`)).toBe(`navigated to ${base}/slow`);
+    expect(await cmdEval(ctx, "document.title")).toBe("Slow");
+  }, 60_000);
+
+  test("#367: goto to a fragment drops a slow page still on its way and keeps the open page's own requests", async () => {
+    const ctx = await openWith("hangfragpending", 10_000);
+    await cmdEval(ctx, "void (window.got = '', fetch('/slow').then((r) => r.text()).then(() => { got = 'fetched'; }, (e) => { got = String(e); }))");
+    expect(await cmdGoto(ctx, `${base}/#b`)).toBe(`navigated to ${base}/#b`);
+    await cmdEval(ctx, "new Promise((r) => { const t = setInterval(() => { if (got) { clearInterval(t); r(); } }, 20); })");
+    expect(await cmdEval(ctx, "got")).toBe("fetched");
+    await cmdEval(ctx, "void (location.href = '/slow')");
+    expect(await cmdGoto(ctx, `${base}/#c`)).toBe(`navigated to ${base}/#c`);
+  }, 60_000);
+
   test("markdown <url> fails and ends its browser process when that process stops answering", async () => {
     process.env.BOWSER_OP_TIMEOUT_MS = "1000";
     const browser = async () =>

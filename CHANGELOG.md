@@ -19,6 +19,10 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **`goto` and `open` to another `#fragment` of the open page answer at once.** WebKit reports no landing for
+  a move within a page, so the command waited out its whole 30 s budget and exited 2, and the recovery
+  reload then dropped the page's JavaScript state. Now the page moves as it does on a click on such a
+  link, and keeps its state. (#367)
 - **`markdown` right after an in-page navigation on YouTube reads the new video's transcript.** For about a
   second after a click to another video, the previous video's transcript panel stayed open, and
   `markdown` printed its text under the new video's title. Now it waits until the page names the new

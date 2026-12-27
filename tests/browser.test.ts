@@ -23,9 +23,12 @@ import {
   hoverScript,
   LOAD_STATE,
   MUTE_MEDIA,
+  MOVED_PAGE,
   NAV_ARM,
   NAV_COUNT,
   NAV_DESTINATION,
+  OPEN_PAGE,
+  moveScript,
   selectScript,
   setCheckedScript,
   STOP_LOADING,
@@ -1517,6 +1520,185 @@ describe("navigate over a navigation still loading", () => {
       },
     });
     await expect(wrapView(v, fast).navigate("nope")).rejects.toThrow("bad URL");
+  });
+});
+
+// #367, measured on WebKit (Bun 1.5.0): a navigate() to another fragment of the open page never settles.
+describe("navigate to a fragment", () => {
+  const cases: [at: string, to: string, moved?: string][] = [
+    ["https://x/p", "https://x/p#b", "https://x/p#b"],
+    ["https://x/p#a", "https://x/p#", "https://x/p#"],
+    ["https://x/p#a", "https://X/p#é x", "https://x/p#%C3%A9%20x"],
+    ["https://x/p#a", "https://x/p#a"],
+    ["https://x/p#%C3%A9", "https://x/p#é"],
+    ["https://x/p#a", "https://x/p"],
+    ["https://x/p#a", "https://x/p?q#a"],
+  ];
+  for (const [at, to, moved] of cases) {
+    test(`from ${at} to ${to} ${moved ? "moves within the page" : "loads the page"}`, async () => {
+      const v = fakeView({
+        evaluate: async (expr) => {
+          v.calls.push(["evaluate", [expr]]);
+          return expr === DOC_ID
+            ? "d1"
+            : expr === OPEN_PAGE
+              ? ["d1", at]
+              : expr === MOVED_PAGE
+                ? ["d1", 0]
+                : expr.includes("location.href =")
+                  ? true
+                  : undefined;
+        },
+      });
+      await wrapView(v, fast).navigate(to);
+      expect(v.calls.filter(([op, [arg]]) => op === "navigate" || String(arg).includes("location.href ="))).toEqual([
+        moved ? ["evaluate", [moveScript(moved, "d1")]] : ["navigate", [to]],
+      ]);
+    });
+  }
+});
+
+describe("navigate to a fragment whose handler opens a page", () => {
+  /** The page's answers; `moved` runs when the page moves, before the move answers. */
+  function handling(moved: (v: Fake, page: { navs: number; doc: string }) => void) {
+    const { v, page: counted } = pageNavView();
+    const page = Object.assign(counted, { doc: "d1" });
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === DOC_ID) return page.doc;
+      if (expr === OPEN_PAGE) return [page.doc, "https://x/p"];
+      if (expr === MOVED_PAGE) return [page.doc, page.navs];
+      if (expr === LOAD_STATE) return [page.doc, "interactive"];
+      if (expr.includes("location.href =")) {
+        if (expr !== moveScript("https://x/p#b", page.doc)) return false;
+        moved(v, page);
+        return true;
+      }
+      return answer(expr);
+    };
+    return v;
+  }
+
+  test("a page slow to name its address is still moved within", async () => {
+    const clock = manualClock();
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === OPEN_PAGE) await new Promise<void>((r) => clock.setTimeout(r, 2000));
+      return answer(expr);
+    };
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(2040);
+  });
+
+  test("a page that lands while its address is read is the one moved, with nothing to wait for", async () => {
+    const clock = manualClock();
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    let doc = "d1";
+    v.evaluate = async (expr) => {
+      if (expr === OPEN_PAGE) {
+        doc = "d2";
+        return [doc, "https://x/p"];
+      }
+      if (expr === MOVED_PAGE) return [doc, 0];
+      if (expr.includes("location.href =")) return expr === moveScript("https://x/p#b", doc);
+      return answer(expr);
+    };
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(40);
+  });
+
+  test("a page replaced before the move is left by a load, not moved", async () => {
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => (expr.includes("location.href =") ? false : answer(expr));
+    await wrapView(v, fast).navigate("https://x/p#b");
+    expect(v.calls).toContainEqual(["navigate", ["https://x/p#b"]]);
+  });
+
+  test("waits past settleMs for that page to land", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.land("https://x/opened"), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+    expect(v.url).toBe("https://x/opened");
+  });
+
+  test("the -999 of a navigation the move cancelled is not that page's landing", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      v.onNavigationFailed?.(new Error(CANCELLED));
+      clock.setTimeout(() => page.navs++, 15);
+      clock.setTimeout(() => v.land("https://x/opened"), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+    expect(v.url).toBe("https://x/opened");
+  });
+
+  test("two pages its handler opens at once: the first one's -999 past graceMs is not the landing", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs = 2;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 60);
+      clock.setTimeout(() => v.land("https://x/opened"), 300);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(300);
+  });
+
+  test("its handler's only navigation, cancelled within graceMs, leaves nothing to wait for", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 10);
+    });
+    const b = onClock(v, fast, clock);
+    expect(await clock.fulfilledAt(b.navigate("https://x/p#b"))).toBe(40);
+    expect(b.navigationPending).toBe(false);
+  });
+
+  test("a page its handler opens that is there but still loading is awaited", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      clock.setTimeout(() => (page.doc = "d2"), 20);
+      clock.setTimeout(() => v.land("https://x/opened"), 3000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(3000);
+  });
+
+  test("a page its handler opens whose load never ends answers on the load cap", async () => {
+    const clock = manualClock();
+    const v = handling((_, page) => {
+      page.navs++;
+      clock.setTimeout(() => (page.doc = "d2"), 1000);
+    });
+    const at = await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"), 8000);
+    expect(at).toBeGreaterThanOrEqual(6000);
+    expect(at).toBeLessThan(6300);
+  });
+
+  test("a page whose reads fail after the move is given up once the request timed out", async () => {
+    const clock = manualClock();
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === MOVED_PAGE) throw new Error("unreadable");
+      return answer(expr);
+    };
+    const b = onClock(v, fast, clock);
+    clock.setTimeout(() => b.cancelAction!(), 500);
+    const at = await clock.fulfilledAt(b.navigate("https://x/p#b"));
+    expect(at).toBeGreaterThanOrEqual(500);
+    expect(at).toBeLessThan(550);
+  });
+
+  test("a handler's navigation that opens no page ends the wait", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error("Frame load interrupted")), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
   });
 });
 
