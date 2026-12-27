@@ -616,6 +616,16 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
     expect(await cmdEval(ctx, "document.title")).toBe("Slow");
   }, 60_000);
 
+  test("#367: goto to a fragment drops a slow page still on its way and keeps the open page's own requests", async () => {
+    const ctx = await openWith("hangfragpending", 10_000);
+    await cmdEval(ctx, "void (window.got = '', fetch('/slow').then((r) => r.text()).then(() => { got = 'fetched'; }, (e) => { got = String(e); }))");
+    expect(await cmdGoto(ctx, `${base}/#b`)).toBe(`navigated to ${base}/#b`);
+    await cmdEval(ctx, "new Promise((r) => { const t = setInterval(() => { if (got) { clearInterval(t); r(); } }, 20); })");
+    expect(await cmdEval(ctx, "got")).toBe("fetched");
+    await cmdEval(ctx, "void (location.href = '/slow')");
+    expect(await cmdGoto(ctx, `${base}/#c`)).toBe(`navigated to ${base}/#c`);
+  }, 60_000);
+
   test("markdown <url> fails and ends its browser process when that process stops answering", async () => {
     process.env.BOWSER_OP_TIMEOUT_MS = "1000";
     const browser = async () =>

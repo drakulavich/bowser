@@ -28,6 +28,7 @@ import {
   keyCommandScript,
   keyWatchScript,
   moveScript,
+  MOVED_PAGE,
   readable,
   selectScript,
   setCheckedScript,
@@ -515,17 +516,20 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       await sleep(10);
     }
   };
-  /** After a move within the page: wait, with no cap, for the landing of a navigation its handlers start within graceMs. */
-  const afterMove = async (before: number, arrivedBefore: number): Promise<void> => {
+  /** After a move within the page `origin`: wait, until `load` is over, for the landing of a navigation its handlers start within graceMs. */
+  const afterMove = async (origin: unknown, arrivedBefore: number, load: LoadWatch): Promise<void> => {
     const began = clock.now();
     while (arrived === arrivedBefore && clock.now() - began < timing.graceMs) await sleep(10);
-    let started: unknown;
-    // A page that is busy or being replaced has not said "none".
-    while (arrived === arrivedBefore && typeof (started = await ask(NAV_COUNT, timing.settleMs)) !== "number") await sleep(10);
-    if (arrived !== arrivedBefore || started === 0 || (landed !== before && !cancelled(failure))) return;
-    // A -999 so far can be of a navigation from before the move, which the count never saw: the last one counted is still to land.
-    armedAt = landed - (started as number) + 1;
-    await follow(Infinity);
+    while (arrived === arrivedBefore && !load.over && !actionCancelled) {
+      const at = landed;
+      const read = await ask(MOVED_PAGE, timing.settleMs);
+      // A page that is busy or being replaced has not said "none", and a landing during the read makes it stale.
+      if (Array.isArray(read) && landed === at) {
+        if (read[0] === origin && !unfinished(read[1] as number)) return;
+        return follow(Infinity, load);
+      }
+      await sleep(10);
+    }
   };
   /** The pending navigation failed after the watch ended: it stays pending
    *  while the page is asked whether a script started another (#98). */
@@ -575,6 +579,14 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
     } finally {
       load.over = true;
     }
+  };
+  /** landingOrCap for a landing view.loading never shows (#116); a capped load is left for stopLoadLeft. */
+  const unseenLandingOrCap = async (origin: unknown, landing: (load: LoadWatch) => Promise<void>): Promise<void> => {
+    if (!(await landingOrCap(origin, landing))) return;
+    // Not `landed`: the load may have landed during the cap's last read.
+    const at = pendingAt;
+    pendingAt = undefined;
+    loadLeft = () => landed === at;
   };
   /** Whether navigate() landed on its own page (ET-13): WebKit answers it
    *  with whichever navigation ends first, and a script on the page left can
@@ -673,35 +685,30 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         // failure is the reload's own (measured, Bun 1.4.2).
         const ended = arrived !== arrivedBefore || (landed !== landedBefore && !cancelled(failure));
         if (kind !== "navigates") await awaitNavigation(before, wasLoading);
-        else if (!ended && (await landingOrCap(origin, (load) => follow(Infinity, load)))) {
-          // Not `landed`: the load may have landed during the cap's last read.
-          const at = pendingAt;
-          pendingAt = undefined;
-          // view.loading stays false for a reload (#116).
-          loadLeft = () => landed === at;
-        }
+        else if (!ended) await unseenLandingOrCap(origin, (load) => follow(Infinity, load));
         if (kind !== "acts" && arrived === arrivedBefore && landed !== landedBefore && failure && !cancelled(failure)) throw failure;
         return result;
       } finally {
         phase = "idle";
       }
     },
-    /** Move to another fragment of the open page; false when `url` is not one.
+    /** Move to another fragment of the open page, whose DOC_ID is `origin`; false when `url` is not one.
      *  WebKit reports no landing for that move, so a navigate() there never settles (#367, Bun 1.5.0). */
-    async toFragment(url: string): Promise<boolean> {
+    async toFragment(url: string, origin: unknown): Promise<boolean> {
       const to = URL.parse(url)?.href;
       if (!to?.includes("#")) return false;
       const at = await ask(READ_URL, timing.graceMs);
       if (typeof at !== "string" || at === to || at.split("#")[0] !== to.split("#")[0]) return false;
       await ask(NAV_ARM, timing.graceMs);
       if (actionCancelled) throw new Error("request timed out before the navigation was sent");
-      const before = landed;
-      const arrivedBefore = arrived;
       phase = "acting";
       try {
         await evaluate(moveScript(to));
         phase = "delivered";
-        await afterMove(before, arrivedBefore);
+        // The move cancels a navigation still waiting for its server; that -999 comes before the move's answer (measured, Bun 1.5.0).
+        armedAt = landed;
+        const arrivedBefore = arrived;
+        await unseenLandingOrCap(origin, (load) => afterMove(origin, arrivedBefore, load));
       } finally {
         phase = "idle";
       }
@@ -716,7 +723,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       const before = landed;
       const arrivedBefore = arrived;
       const origin = await ask(DOC_ID, BASELINE_READ_MS);
-      if (origin !== undefined && (await this.toFragment(url))) return;
+      if (origin !== undefined && (await this.toFragment(url, origin))) return;
       const leftKey = await ask(ENTRY_KEY, timing.graceMs);
       // The baseline read can outlast the budget: the command has been told it failed.
       if (actionCancelled) throw new Error("request timed out before the navigation was sent");

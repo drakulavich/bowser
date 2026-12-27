@@ -842,6 +842,8 @@ export const MUTE_MEDIA = String.raw`(() => {
  *  Not performance.timeOrigin: one document's moved by 1 ms between reads in CI run 40854804772. */
 /** A document the page made non-extensible keeps no id: it reads "sealed", the same on every read (#248). */
 export const DOC_ID = `(() => { try { const k = Symbol.for('bowser.doc'); if (document[k] == null) document[k] = Math.random(); return document[k] ?? "sealed"; } catch { return "sealed"; } })()`;
+/** After a move within the page: a page its handler opened has another id, and no count of its own. */
+export const MOVED_PAGE = `[${DOC_ID}, ${NAV_COUNT}]`;
 export const LOAD_STATE = `[${DOC_ID}, document.readyState]`;
 /** One poll of the action wait (#267, #270), as PAGE_JSON text: `[doc, frame]` (`doc` is the ref store's, #111), plus `left, top, width, height, hit` when the target is visible as Playwright counts it; `hit` is false when the centre is out of view, and with `pointer` the poll then scrolls the target to the centre for the next one (#288).
  *  Synchronous: an evaluate that awaits a frame never settles once its page is in the back-forward cache. */

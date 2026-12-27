@@ -23,6 +23,7 @@ import {
   hoverScript,
   LOAD_STATE,
   MUTE_MEDIA,
+  MOVED_PAGE,
   NAV_ARM,
   NAV_COUNT,
   NAV_DESTINATION,
@@ -1537,7 +1538,7 @@ describe("navigate to a fragment", () => {
       const v = fakeView({
         evaluate: async (expr) => {
           v.calls.push(["evaluate", [expr]]);
-          return expr === DOC_ID ? "d1" : expr === READ_URL ? at : expr === NAV_COUNT ? 0 : undefined;
+          return expr === DOC_ID ? "d1" : expr === READ_URL ? at : expr === MOVED_PAGE ? ["d1", 0] : undefined;
         },
       });
       await wrapView(v, fast).navigate(to);
@@ -1549,13 +1550,16 @@ describe("navigate to a fragment", () => {
 });
 
 describe("navigate to a fragment whose handler opens a page", () => {
-  /** The page's answers; `moved` runs when the page moves. */
-  function handling(moved: (v: Fake, page: { navs: number }) => void) {
-    const { v, page } = pageNavView();
+  /** The page's answers; `moved` runs when the page moves, before the move answers. */
+  function handling(moved: (v: Fake, page: { navs: number; doc: string }) => void) {
+    const { v, page: counted } = pageNavView();
+    const page = Object.assign(counted, { doc: "d1" });
     const answer = v.evaluate;
     v.evaluate = async (expr) => {
-      if (expr === DOC_ID) return "d1";
+      if (expr === DOC_ID) return page.doc;
       if (expr === READ_URL) return "https://x/p";
+      if (expr === MOVED_PAGE) return [page.doc, page.navs];
+      if (expr === LOAD_STATE) return [page.doc, "interactive"];
       if (expr.includes("location.href =")) moved(v, page);
       return answer(expr);
     };
@@ -1575,7 +1579,7 @@ describe("navigate to a fragment whose handler opens a page", () => {
   test("the -999 of a navigation the move cancelled is not that page's landing", async () => {
     const clock = manualClock();
     const v = handling((v, page) => {
-      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+      v.onNavigationFailed?.(new Error(CANCELLED));
       clock.setTimeout(() => page.navs++, 15);
       clock.setTimeout(() => v.land("https://x/opened"), 5000);
     });
@@ -1583,11 +1587,67 @@ describe("navigate to a fragment whose handler opens a page", () => {
     expect(v.url).toBe("https://x/opened");
   });
 
-  test("a page its handler replaces with another is not the last one", async () => {
+  test("two pages its handler opens at once: the first one's -999 past graceMs is not the landing", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs = 2;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 60);
+      clock.setTimeout(() => v.land("https://x/opened"), 300);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(300);
+  });
+
+  test("its handler's only navigation, cancelled within graceMs, leaves nothing to wait for", async () => {
     const clock = manualClock();
     const v = handling((v, page) => {
       page.navs++;
-      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 10);
+    });
+    const b = onClock(v, fast, clock);
+    expect(await clock.fulfilledAt(b.navigate("https://x/p#b"))).toBe(40);
+    expect(b.navigationPending).toBe(false);
+  });
+
+  test("a page its handler opens that is there but still loading is awaited", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      clock.setTimeout(() => (page.doc = "d2"), 20);
+      clock.setTimeout(() => v.land("https://x/opened"), 3000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(3000);
+  });
+
+  test("a page its handler opens whose load never ends answers on the load cap", async () => {
+    const clock = manualClock();
+    const v = handling((_, page) => {
+      page.navs++;
+      clock.setTimeout(() => (page.doc = "d2"), 1000);
+    });
+    const at = await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"), 8000);
+    expect(at).toBeGreaterThanOrEqual(6000);
+    expect(at).toBeLessThan(6300);
+  });
+
+  test("a page whose reads fail after the move is given up once the request timed out", async () => {
+    const clock = manualClock();
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === MOVED_PAGE) throw new Error("unreadable");
+      return answer(expr);
+    };
+    const b = onClock(v, fast, clock);
+    clock.setTimeout(() => b.cancelAction!(), 500);
+    const at = await clock.fulfilledAt(b.navigate("https://x/p#b"));
+    expect(at).toBeGreaterThanOrEqual(500);
+    expect(at).toBeLessThan(550);
+  });
+
+  test("a page its handler replaces with another is not the last one", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      v.onNavigationFailed?.(new Error(CANCELLED));
+      page.navs++;
       clock.setTimeout(() => {
         page.navs++;
         v.onNavigationFailed?.(new Error(CANCELLED));
