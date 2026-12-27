@@ -16,6 +16,7 @@ import {
   storageScript,
   resolveRefScript,
   SNAPSHOT_SCRIPT,
+  waitForScript,
 } from "../src/page-scripts.ts";
 
 const nasty = `a"b'c\\d`;
@@ -127,4 +128,11 @@ describe("a ref resolves only in the document whose snapshot saved it", () => {
   test("the same document goes on to the element lookup", () => {
     expect(inWindow(store("page-a"), "page-a")).toBeNull();
   });
+});
+
+test("--text-gone does not hold on a document that has no body yet", () => {
+  const gone = (document: object) => new Function("document", `return ${waitForScript("text-gone", nasty)}`)(document);
+  expect(gone({ body: null })).toBe(false);
+  expect(gone({ body: { innerText: `x ${nasty}` } })).toBe(false);
+  expect(gone({ body: { innerText: "done" } })).toBe(true);
 });
