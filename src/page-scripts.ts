@@ -780,7 +780,6 @@ export function dialogAnswerScript(answer: { accept: boolean; text?: string }): 
 // quote. Named here so this file really is every string bowser evaluates in
 // the page, which is what the layer rule claims.
 export const READ_URL = "location.href";
-export const moveScript = (url: string): string => `void (location.href = ${JSON.stringify(url)})`;
 export const READ_TITLE = "document.title";
 /** The viewport in CSS pixels and the pixel ratio: what a failed
  *  screenshot checks against WebKit's capture limit (#69). */
@@ -842,6 +841,10 @@ export const MUTE_MEDIA = String.raw`(() => {
  *  Not performance.timeOrigin: one document's moved by 1 ms between reads in CI run 40854804772. */
 /** A document the page made non-extensible keeps no id: it reads "sealed", the same on every read (#248). */
 export const DOC_ID = `(() => { try { const k = Symbol.for('bowser.doc'); if (document[k] == null) document[k] = Math.random(); return document[k] ?? "sealed"; } catch { return "sealed"; } })()`;
+/** Read together: a page that lands between two reads would pair one document's id with the other's address. */
+export const OPEN_PAGE = `[${DOC_ID}, ${READ_URL}]`;
+/** Moves the document `doc` to `url`; true when it was still the one open. */
+export const moveScript = (url: string, doc: unknown): string => `${DOC_ID} === ${JSON.stringify(doc)} && (location.href = ${JSON.stringify(url)}, true)`;
 /** After a move within the page: a page its handler opened has another id, and no count of its own. */
 export const MOVED_PAGE = `[${DOC_ID}, ${NAV_COUNT}]`;
 export const LOAD_STATE = `[${DOC_ID}, document.readyState]`;

@@ -29,6 +29,7 @@ import {
   keyWatchScript,
   moveScript,
   MOVED_PAGE,
+  OPEN_PAGE,
   readable,
   selectScript,
   setCheckedScript,
@@ -692,18 +693,20 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         phase = "idle";
       }
     },
-    /** Move to another fragment of the open page, whose DOC_ID is `origin`; false when `url` is not one.
+    /** Move to another fragment of the open page; false when `url` is not one.
      *  WebKit reports no landing for that move, so a navigate() there never settles (#367, Bun 1.5.0). */
-    async toFragment(url: string, origin: unknown): Promise<boolean> {
+    async toFragment(url: string): Promise<boolean> {
       const to = URL.parse(url)?.href;
       if (!to?.includes("#")) return false;
-      const at = await ask(READ_URL, timing.graceMs);
-      if (typeof at !== "string" || at === to || at.split("#")[0] !== to.split("#")[0]) return false;
+      const page = await ask(OPEN_PAGE, BASELINE_READ_MS);
+      if (!Array.isArray(page)) return false;
+      const [origin, at] = page as [unknown, string];
+      if (at === to || at.split("#")[0] !== to.split("#")[0]) return false;
       await ask(NAV_ARM, timing.graceMs);
       if (actionCancelled) throw new Error("request timed out before the navigation was sent");
       phase = "acting";
       try {
-        await evaluate(moveScript(to));
+        if ((await evaluate(moveScript(to, origin))) !== true) return false;
         phase = "delivered";
         // The move cancels a navigation still waiting for its server; that -999 comes before the move's answer (measured, Bun 1.5.0).
         armedAt = landed;
@@ -723,7 +726,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       const before = landed;
       const arrivedBefore = arrived;
       const origin = await ask(DOC_ID, BASELINE_READ_MS);
-      if (origin !== undefined && (await this.toFragment(url, origin))) return;
+      if (origin !== undefined && (await this.toFragment(url))) return;
       const leftKey = await ask(ENTRY_KEY, timing.graceMs);
       // The baseline read can outlast the budget: the command has been told it failed.
       if (actionCancelled) throw new Error("request timed out before the navigation was sent");
