@@ -51,6 +51,8 @@ const FORM_PAGE = `<!doctype html><title>Form</title>
 const IMAGE_PAGE = `<!doctype html><title>Image</title><h1>Text is here</h1><img src="/never" alt=""><a href="/">Home</a>`;
 /** Its script answers the first request only, so a reload never gets past parsing. */
 const BLOCKED_PAGE = `<!doctype html><title>Blocked</title><script src="/once"></script><h1>Parsed</h1>`;
+/** #363: its script never answers, so no goto gets past parsing. */
+const STUCK_PAGE = `<!doctype html><title>Stuck</title><h1>Above</h1><script src="/never"></script><h1>Below</h1>`;
 /** ET-13: a page whose script replaces it with the next one every 10 ms,
  *  well inside the 200 ms /late takes to answer. */
 const bouncePage = (n: number) => `<!doctype html><title>Bounce ${n}</title><script>setTimeout(() => location.replace("/jsbounce?n=${n + 1}"), 10)</script>`;
@@ -142,6 +144,10 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
         }
         if (path === "/slow" || path === "/slow2") await Bun.sleep(SLOW_MS);
         if (path === "/late") await Bun.sleep(200);
+        if (path === "/half")
+          return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode("<!doctype html><title>Half</title><h1>Above</h1>")) }), {
+            headers: { "content-type": "text/html; charset=utf-8" },
+          });
         if (path === "/r302") return Response.redirect(`${base}/form`, 302);
         if (path === "/jsbounce")
           return new Response(bouncePage(Number(new URL(req.url).searchParams.get("n") ?? 0)), {
@@ -151,6 +157,7 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
           {
             "/image": IMAGE_PAGE,
             "/blocked": BLOCKED_PAGE,
+            "/stuck": STUCK_PAGE,
             "/slow": SLOW_PAGE,
             "/slow2": SLOW_TWO_PAGE,
             "/shadowed": SHADOWED_PAGE,
@@ -391,6 +398,25 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
     process.env.BOWSER_OP_TIMEOUT_MS = "25000";
     expect(await cmdGoto(ctx, `${base}/form`)).toBe(`navigated to ${base}/form`);
   }, 60_000);
+  test.each([
+    ["a script that never answers", "363-script", "/", "/stuck"],
+    ["a script that never answers, as the session's first page", "363-first", undefined, "/stuck"],
+    ["a body that stalls halfway", "363-body", "/", "/half"],
+  ])(
+    "#363: after a goto held in parsing by %s times out, the next goto works",
+    async (_, session, from, path) => {
+      const ctx = await openFresh(session, 25_000);
+      if (from) await cmdGoto(ctx, base + from);
+      process.env.BOWSER_OP_TIMEOUT_MS = "4000";
+      const stuck = await timed(() => cmdGoto({ ...ctx, command: "goto" }, base + path));
+      expect(stuck.error).toBe("'goto' timed out after 4000ms (in its 'navigate' step)");
+      // Recovery starts 2 s after the timeout; the old reload freed the stalled body only after 8 s.
+      process.env.BOWSER_OP_TIMEOUT_MS = "6000";
+      expect(await cmdGoto(ctx, `${base}/form`)).toBe(`navigated to ${base}/form`);
+      expect(await cmdEval(ctx, "document.title")).toBe("Form");
+    },
+    60_000,
+  );
   // Retried until https://github.com/oven-sh/bun/issues/47396 is fixed (#256): the page's own navigation can land under our URL.
   test(
     "ET-13: a goto during the page's own script navigation lands where asked or says it was replaced; a redirect still lands",

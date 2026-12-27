@@ -2797,9 +2797,12 @@ describe("navigate caps its wait for load (ET-52)", () => {
 
   // Greptile on #214: a watcher ended by a recovery won the race, and navigate
   // returned with go() pending.
-  test("a recovery that ends the watcher leaves navigate pending", async () => {
+  test("a recovery that ends the watcher but cannot stop the load leaves navigate pending", async () => {
     const clock = manualClock();
-    const { v } = hangingLoad(clock, { state: "loading" });
+    const { v } = hangingLoad(clock, {
+      state: "loading",
+      read: (expr) => (expr === STOP_LOADING ? Promise.reject(new Error("an evaluate is already pending")) : undefined),
+    });
     const b = onClock(v, fast, clock);
     let settled = false;
     void b.navigate("https://x/hang").then(
