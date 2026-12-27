@@ -26,15 +26,23 @@ export function assertNavigated(requested: string, finalUrl: string): void {
  *  them gets `http://`, every other host `https://`. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** The schemes WebKit shows a page for. It hands any other to the macOS app registered for it, such as the mail client, and reports nothing (#368). */
+const PAGE_SCHEMES = new Set(["http:", "https:", "file:", "data:", "about:", "blob:"]);
+
 /** Add a scheme to a URL typed without one, as playwright-cli does:
  *  `example.com` → `https://example.com`, `localhost:3000/x` →
  *  `http://localhost:3000/x`. A URL has no scheme when `new URL()` rejects it,
  *  or when it starts with `host:port`, which `new URL()` would read as a
- *  scheme (WebKit then times out on `localhost:3000`). Any URL with a real
- *  scheme passes through unchanged. Unlike playwright-cli, `127.0.0.1` gets
+ *  scheme (WebKit then times out on `localhost:3000`). Any URL with one of
+ *  PAGE_SCHEMES passes through unchanged; another scheme is refused. Unlike playwright-cli, `127.0.0.1` gets
  *  `http://`: its `https://` only fails. */
 export function normalizeUrl(url: string): string {
-  if (!url || (URL.canParse(url) && !startsWithHostPort(url))) return url;
+  if (!url) return url;
+  const scheme = startsWithHostPort(url) ? undefined : URL.parse(url)?.protocol;
+  if (scheme && !PAGE_SCHEMES.has(scheme)) {
+    throw new UserError(`usage: '${scheme}' addresses open no page; bowser opens http, https, file, data, about and blob`);
+  }
+  if (scheme) return url;
   let host = "";
   try {
     host = new URL(`http://${url}`).hostname;

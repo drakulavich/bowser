@@ -23,6 +23,9 @@ All notable changes to this project are documented here. This project follows
   second after a click to another video, the previous video's transcript panel stayed open, and
   `markdown` printed its text under the new video's title. Now it waits until the page names the new
   video. (#320)
+- **`goto`, `open` and `markdown <url>` refuse `mailto:` and other addresses that open no page.** macOS started
+  the app registered for the address, such as the mail client, while the command waited out its 30 s
+  budget. Now it fails at once, exit 1, and names the schemes bowser opens. (#368)
 - **An action's answer is no longer held past its timeout by the read of the dialog log after it.** On a slow
   page that read could queue behind one still running, so `select` with no matching option still answered
   `'select' timed out`. Now the read waits only until the deadline; dialogs it finds later are reported
