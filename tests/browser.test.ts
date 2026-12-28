@@ -27,6 +27,7 @@ import {
   NAV_ARM,
   NAV_COUNT,
   NAV_DESTINATION,
+  hasOptionScript,
   OPEN_PAGE,
   moveScript,
   selectScript,
@@ -211,6 +212,10 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
             log.push("script");
             return answer(sent++);
           }
+          if (expr === hasOptionScript("#a", "v")) {
+            log.push("read");
+            return answer(sent++) !== false;
+          }
           return expr === hoverRead(false) || expr === hoverRead(true) ? true : undefined;
         },
       },
@@ -253,11 +258,11 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
 
   test("select polls and runs its script again while the option is missing, and takes it once it appears (#291)", async () => {
     const clock = manualClock();
-    const { v, log } = polled(SELECT, visible, (n) => n === 2);
+    const { v, log } = polled(SELECT, visible, (n) => n >= 2);
     const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
     await clock.fulfilledAt(action);
     expect(await action).toBe(true);
-    expect(log).toEqual(["poll", "script", "poll", "script", "poll", "script"]);
+    expect(log).toEqual(["poll", "script", "poll", "read", "poll", "read", "script"]);
   });
 
   test("select on an option that never appears answers false at timeoutMs, without the wait for a navigation (#291)", async () => {
@@ -266,7 +271,8 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
     const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
     expect(await clock.settledAt(action)).toBe(1000);
     expect(await action).toBe(false);
-    expect(log.filter((x) => x === "script").length).toBeGreaterThan(1);
+    expect(log.filter((x) => x === "script")).toEqual(["script"]);
+    expect(log.filter((x) => x === "read").length).toBeGreaterThan(1);
   });
 
   test("on a slow page, select on an option that never appears still answers false by timeoutMs, not the actionable timeout (#317)", async () => {
@@ -282,13 +288,28 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
 
   test("a slow first read does not cut the retries short: an option that appears later is still taken (#317)", async () => {
     const clock = manualClock();
-    const { v } = polled(SELECT, visible, (n) => n === 1);
+    const { v } = polled(SELECT, visible, (n) => n >= 1);
     const evaluate = v.evaluate;
     let reads = 0;
     v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr !== SELECT && reads++ === 0 ? 600 : 0));
     const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
     expect(await clock.fulfilledAt(action)).toBeLessThan(1000);
     expect(await action).toBe(true);
+  });
+
+  test("a select whose read is still out at timeoutMs answers false then, and selects nothing when that read finds the option late (#317)", async () => {
+    const clock = manualClock();
+    const { v, log } = polled(SELECT, visible, (n) => n >= 1);
+    const evaluate = v.evaluate;
+    // The first retry's read answers 500 ms after the budget's end.
+    v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr === hasOptionScript("#a", "v") ? 1500 : 0));
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
+    expect(await clock.settledAt(action)).toBe(1000);
+    expect(await action).toBe(false);
+    expect(b.optionMissing).toBe(true);
+    await clock.settledAt(new Promise<void>((r) => clock.setTimeout(r, 1000)));
+    expect(log).toEqual(["poll", "script", "poll", "read"]);
   });
 
   test("a select whose poll never answers fails with the plain timeout, not a missing option (#317)", async () => {

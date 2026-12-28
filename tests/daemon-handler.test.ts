@@ -46,6 +46,7 @@ function fakeBrowser(over: Partial<Browser> = {}): Browser & { calls: Array<[str
     navigationPending: false,
     navigationDestination: async () => "https://x/",
     phase: "idle",
+    optionMissing: false,
     ...over,
   };
   return b;
@@ -390,6 +391,21 @@ describe("createHandler", () => {
     const res = createHandler(b, {}, clock)(req("select", ["#a", "nosuch", "d1"]), 950);
     expect(await clock.fulfilledAt(res)).toBe(950);
     expect(await res).toEqual({ id: 7, ok: true, result: false });
+  });
+
+  test("a select still running at its timeout, with its option known to be missing, answers that (#317)", async () => {
+    const b = fakeBrowser({ select: () => new Promise(() => {}), optionMissing: true });
+    const h = createHandler(b);
+    const replies: DaemonResponse[] = [];
+    dispatch(req("select", ["#a", "nosuch", "d1"]), {
+      handle: h,
+      soFar: h.soFar,
+      serialize: createSerializer(),
+      timeoutMs: 100,
+      reply: (r) => void replies.push(r),
+    });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 7, ok: true, result: false }]);
   });
 
   test("the dialogs a late read of the log finds go with the next reply (#323)", async () => {
@@ -2335,6 +2351,29 @@ describe("the waitFor op", () => {
     Object.defineProperty(b, "navigationPending", { get: () => pending });
     await clock.fulfilledAt(createHandler(b, {}, clock)(WAIT(), 10_000));
     expect(events).toEqual(["landed", "read"]);
+  });
+
+  test("on a page whose every read takes 100 ms, the timeout still says the check never held and names the page (#317)", async () => {
+    const slow =
+      <T>(value: T) =>
+      async () => {
+        await Bun.sleep(100);
+        return value;
+      };
+    const b = fakeBrowser({ evaluate: slow(false), realUrl: slow("https://x/moved"), realTitle: slow("Moved") });
+    const h = createHandler(b);
+    const replies: DaemonResponse[] = [];
+    dispatch(WAIT(1, "text", "Never"), { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 600, reply: (r) => void replies.push(r) });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 1, ok: true, result: { met: false, url: "https://x/moved", title: "Moved" } }]);
+  });
+
+  test("a page that answers no check before the timeout gets the plain timeout", async () => {
+    const h = createHandler(reads(["hang"]));
+    const replies: DaemonResponse[] = [];
+    dispatch(WAIT(), { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 100, reply: (r) => void replies.push(r) });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 1, ok: false, error: "'waitFor' timed out after 100ms" }]);
   });
 
   test("the value reaches the page as data, quotes and all", async () => {

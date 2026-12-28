@@ -1042,6 +1042,15 @@ export function selectScript(selector: string, value: string, doc?: string): str
       })()`;
 }
 
+/** Whether selectScript would find its option, changing nothing. True with no element: selectScript names that failure. */
+export function hasOptionScript(selector: string, value: string): string {
+  return `(() => {
+        const el = ${find(selector)};
+        const want = ${JSON.stringify(value)};
+        return !el || Array.from(el.options).some((o) => o.value === want || o.label === want);
+      })()`;
+}
+
 /** Clicks the element when its checked state differs from `checked`, and
  *  answers true. It answers false, clicking nothing, for `uncheck` of a
  *  checked radio: the click would leave it checked (spec F20). A radio is an

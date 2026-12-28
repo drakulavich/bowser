@@ -22,6 +22,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **`wait-for` and `select` always say what they waited for when the budget runs out.** On a slow page the plain
+  `timed out after …` could come instead of `no text "x"` or `has no option "x"`. (#317, #376)
 - **After a `goto` of a page that never finishes parsing times out, the session goes on.** A script that never
   answers, or a body that stalls halfway, kept the `goto` running after its timeout, and the recovery reload
   did not end it: every later command failed until `close`. Now the recovery stops the load, and the next
