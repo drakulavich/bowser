@@ -310,6 +310,21 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
     expect(b.optionMissing).toBe(true);
     await clock.settledAt(new Promise<void>((r) => clock.setTimeout(r, 1000)));
     expect(log).toEqual(["poll", "script", "poll", "read"]);
+    b.resetActionCancellation!();
+    expect(b.optionMissing).toBe(false);
+  });
+
+  test("once a retry sends its script, the option no longer counts as missing (#317)", async () => {
+    const clock = manualClock();
+    let sent = 0;
+    const { v } = polled(SELECT, visible, (n) => n >= 1);
+    const evaluate = v.evaluate;
+    v.evaluate = (expr) => (expr === SELECT && ++sent === 2 ? new Promise(() => {}) : evaluate(expr));
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    void b.select("#a", "v", "d", 1000);
+    await clock.advance(1000);
+    expect(sent).toBe(2);
+    expect(b.optionMissing).toBe(false);
   });
 
   test("a select whose poll never answers fails with the plain timeout, not a missing option (#317)", async () => {
@@ -328,9 +343,11 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
       (n) => (n === 0 ? visible(n) : ["d", n]),
       () => false,
     );
-    const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
     expect(await clock.settledAt(action)).toBe(1000);
     await expect(action).rejects.toThrow("timeout waiting for '#a' to be actionable");
+    expect(b.optionMissing).toBe(false);
     expect(log.filter((x) => x === "script")).toEqual(["script"]);
   });
 

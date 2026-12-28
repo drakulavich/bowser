@@ -2368,6 +2368,20 @@ describe("the waitFor op", () => {
     expect(replies).toEqual([{ id: 1, ok: true, result: { met: false, url: "https://x/moved", title: "Moved" } }]);
   });
 
+  test("what a timed-out wait-for found is not the next request's answer", async () => {
+    const h = createHandler(fakeBrowser({ evaluate: async () => false, click: () => new Promise(() => {}) }));
+    const replies: DaemonResponse[] = [];
+    const lane = { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 100, reply: (r: DaemonResponse) => void replies.push(r) };
+    dispatch(WAIT(), lane);
+    await waitFor(() => replies.length >= 1, 3000);
+    dispatch({ id: 2, op: "click", args: ["#b"] }, lane);
+    await waitFor(() => replies.length >= 2, 3000);
+    expect(replies).toEqual([
+      { id: 1, ok: true, result: { met: false, url: "https://x/", title: "X" } },
+      { id: 2, ok: false, error: "'click' timed out after 100ms" },
+    ]);
+  });
+
   test("a page that answers no check before the timeout gets the plain timeout", async () => {
     const h = createHandler(reads(["hang"]));
     const replies: DaemonResponse[] = [];
