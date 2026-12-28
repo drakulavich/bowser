@@ -1046,12 +1046,12 @@ export function selectScript(selector: string, value: string, doc?: string): str
       })()`;
 }
 
-/** Whether selectScript would find its option, changing nothing. True with no element: selectScript names that failure. */
+/** Whether selectScript would find its option, changing nothing. True with no element or one that is no select: selectScript names that failure. */
 export function hasOptionScript(selector: string, value: string): string {
   return `(() => {
         const el = ${find(selector)};
         const want = ${JSON.stringify(value)};
-        return !el || Array.from(el.options).some((o) => o.value === want || o.label === want);
+        return !el?.options || Array.from(el.options).some((o) => o.value === want || o.label === want);
       })()`;
 }
 

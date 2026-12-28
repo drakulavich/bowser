@@ -6,6 +6,7 @@ import {
   fillScript,
   hoverScript,
   runCodeScript,
+  hasOptionScript,
   selectScript,
   setCheckedScript,
   storageDeleteScript,
@@ -135,4 +136,12 @@ test("--text-gone does not hold on a document that has no body yet", () => {
   expect(gone({ body: null })).toBe(false);
   expect(gone({ body: { innerText: `x ${nasty}` } })).toBe(false);
   expect(gone({ body: { innerText: "done" } })).toBe(true);
+});
+
+test("an element that is no longer a select counts as having the option, so selectScript fails on it at once", () => {
+  const has = (el: object | null) => new Function("document", "window", `return ${hasOptionScript("#a", "v")}`)({ querySelector: () => el }, {});
+  expect(has({ options: [{ value: "x", label: "x" }] })).toBe(false);
+  expect(has({ options: [{ value: "x", label: "v" }] })).toBe(true);
+  expect(has({})).toBe(true);
+  expect(has(null)).toBe(true);
 });
