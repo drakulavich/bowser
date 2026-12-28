@@ -87,7 +87,10 @@ runOrSkip("e2e: wait-for (#114)", () => {
         () => undefined,
         (e: unknown) => e,
       );
-      const m = (err as Error | undefined)?.message.match(/^wait-for: no text "Never" after (\d+)ms; the page is at (.*)$/);
+      const shape = /^wait-for: no text "Never" after (\d+)ms; the page is at (.*)$/;
+      const message = (err as Error | undefined)?.message;
+      expect(message).toMatch(shape);
+      const m = message?.match(shape);
       expect(m?.[2]).toBe(at);
       expect(Number(m?.[1])).toBeGreaterThanOrEqual(1400);
       expect(Number(m?.[1])).toBeLessThan(2500);
