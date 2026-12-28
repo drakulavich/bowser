@@ -761,12 +761,20 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         const at = landed;
         const end = clock.now() + LOAD_READ_MS;
         let waiting = true;
+        let stopping = true;
         Promise.resolve(loadWatch.read)
           .then(() => (waiting ? view.evaluate(STOP_LOADING) : undefined))
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            stopping = false;
+          });
         await settle(at, () => clock.now() < end);
         waiting = false;
-        if (landed !== at) return true;
+        if (landed !== at) {
+          // WebKit refuses the next command's evaluate while this one is pending.
+          while (stopping && clock.now() < end) await sleep(10);
+          return true;
+        }
       }
       const before = landed;
       const arrivedBefore = arrived;

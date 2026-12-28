@@ -2828,6 +2828,32 @@ describe("navigate caps its wait for load (ET-52)", () => {
     expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(0);
   });
 
+  // The next command's evaluate is refused while the stop's is pending.
+  test("a recovery whose stop lands before it answers ends with the answer", async () => {
+    const clock = manualClock();
+    const { v } = hangingLoad(clock, {
+      state: "loading",
+      read: (expr) => {
+        if (expr !== STOP_LOADING) return undefined;
+        clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+        return new Promise((r) => {
+          clock.setTimeout(() => {
+            answered = true;
+            r(undefined);
+          }, 50);
+        });
+      },
+    });
+    let answered = false;
+    const b = onClock(v, slow, clock);
+    void b.navigate("https://x/hang");
+    await clock.advance(1000);
+    const answeredFirst = b.interrupt().then(() => answered);
+    await clock.settledAt(answeredFirst);
+    expect(await answeredFirst).toBe(true);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(0);
+  });
+
   test("a recovery that gave up on the watcher's read sends no stop when the read ends", async () => {
     const clock = manualClock();
     const { v } = hangingLoad(clock, {
