@@ -31,6 +31,7 @@ import {
   MOVED_PAGE,
   OPEN_PAGE,
   readable,
+  hasOptionScript,
   selectScript,
   setCheckedScript,
 } from "./page-scripts.ts";
@@ -145,6 +146,8 @@ export interface Browser {
   /** Whether the oven-sh/bun#44134 workaround opened its second view. */
   readonly kickerOpened: boolean;
   readonly phase: ActPhase;
+  /** True once the request's `select` found its element ready and the option missing, until it sends its script again. */
+  readonly optionMissing: boolean;
   /** Cancel an action that has not yet been sent to the page. */
   cancelAction?(): void;
   /** Clear cancellation before the next serialized request starts. */
@@ -912,12 +915,19 @@ export function wrapView(
       throw Object.assign(new Error(`timeout waiting for '${selector}' to be actionable`), { unanswered: !answered });
     });
 
+  let optionMissing = false;
   return {
     get phase() {
       return nav.phase;
     },
+    get optionMissing() {
+      return optionMissing;
+    },
     cancelAction: () => nav.cancelAction(),
-    resetActionCancellation: () => nav.resetActionCancellation(),
+    resetActionCancellation: () => {
+      optionMissing = false;
+      nav.resetActionCancellation();
+    },
     get navigationPending() {
       return nav.pending;
     },
@@ -997,20 +1007,27 @@ export function wrapView(
       return guard(
         nav
           .act(async () => {
-            let tried = false;
             for (;;) {
               let target: { x: number; y: number } | Gone;
               try {
                 target = await untilActionable("select", selector, end - clock.now(), doc, false);
               } catch (err) {
                 // No poll answered before the end, and the select was ready on the last try: the option is what is missing (#317).
-                if (tried && (err as { unanswered?: boolean }).unanswered) throw NO_OPTION;
+                if (optionMissing && (err as { unanswered?: boolean }).unanswered) throw NO_OPTION;
+                optionMissing = false;
                 throw err;
               }
-              if (isGone(target)) return target;
-              const answer = await evaluate(selectScript(selector, value, doc));
-              if (answer !== false) return isGone(answer) ? answer : answer === true;
-              tried = true;
+              if (isGone(target)) {
+                optionMissing = false;
+                return target;
+              }
+              // A retry only reads until the option is there: a script still in flight at the timeout would select after the command failed.
+              if (!optionMissing || (await nav.waiting(() => nav.ask(hasOptionScript(selector, value), end - clock.now()))) === true) {
+                optionMissing = false;
+                const answer = await evaluate(selectScript(selector, value, doc));
+                if (answer !== false) return isGone(answer) ? answer : answer === true;
+                optionMissing = true;
+              }
               await nav.sleep(Math.min(CLICK_POLL_MS, Math.max(0, end - clock.now())));
               // Thrown, not returned: act's wait for a navigation would outlast the budget's timer.
               if (clock.now() >= end) throw NO_OPTION;

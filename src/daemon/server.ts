@@ -72,6 +72,8 @@ export interface Lane {
    *  and returns those queued now, which the timeout reply carries. */
   timedOut?: (req: DaemonRequest) => DialogReport[] | undefined;
   cancelAction?: () => void;
+  /** What the running op answers if its time ends now; undefined when it knows nothing yet. */
+  soFar?: () => unknown;
   /** Try once to free the WebView from the op that just overran its budget;
    *  resolves when the attempt is over, true when it freed the view. */
   recover?: () => Promise<boolean>;
@@ -111,7 +113,8 @@ export interface StuckMark {
  *
  *  The budget is one timer per request, started here, on receipt, so it
  *  counts queue time. At the deadline:
- *  - a request that is running gets the timeout reply. If it is still
+ *  - a request that is running gets the timeout reply, or what its op has
+ *    found out by then (`soFar`). If it is still
  *    running after a grace of RECOVERY_GRACE_MS (or the budget, if
  *    smaller), `recover` runs once, for it. An op that was only slow and
  *    settles within the grace is left alone, so its page survives;
@@ -213,8 +216,9 @@ export function dispatch(req: DaemonRequest, lane: Lane): void {
       return;
     }
     const dialogs = lane.timedOut?.(req);
+    const result = lane.soFar?.();
     lane.cancelAction?.();
-    answer({ id: req.id, ok: false, error: timedOut, ...(dialogs ? { dialogs } : {}) });
+    answer({ id: req.id, ...(result === undefined ? { ok: false, error: timedOut } : { ok: true, result }), ...(dialogs ? { dialogs } : {}) });
     // Runs while this op still holds the serializer, so no later queued op
     // can overlap it; see Browser.interrupt for what it may overlap.
     const graceMs = ms > 0 ? Math.min(RECOVERY_GRACE_MS, ms) : RECOVERY_GRACE_MS;
@@ -407,6 +411,7 @@ const CALL_DROPPED =
 export type Handler = ((req: DaemonRequest, deadline?: number) => Promise<DaemonResponse>) & {
   timedOut: (req: DaemonRequest) => DialogReport[] | undefined;
   cancelAction: () => void;
+  soFar: () => unknown;
 };
 
 /** The answer of a script that returns PAGE_JSON text (withDialogShim and
@@ -438,6 +443,8 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
   // they must not take reports.
   const abandoned = new WeakSet<DaemonRequest>();
   let cancelled = false;
+  /** What the last check of the request's wait-for answered. */
+  let checked: ResultOf<"waitFor"> | undefined;
   const claim = (req: DaemonRequest): DialogReport[] | undefined => {
     // Only a command that prints dialogs takes the reports (never an urgent
     // reply, such as the ping every connect sends); the rest leave them queued.
@@ -451,6 +458,7 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
     if (!IS_URGENT.has(req.op)) {
       browser.resetActionCancellation?.();
       cancelled = false;
+      checked = undefined;
     }
     // A ref resolved before the pending navigation lands would be acted on
     // in the next document (#105).
@@ -467,6 +475,7 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
       cancelled = true;
       browser.cancelAction?.();
     },
+    soFar: () => checked ?? (browser.optionMissing ? false : undefined),
     timedOut: (req: DaemonRequest) => {
       const dialogs = claim(req);
       abandoned.add(req);
@@ -573,19 +582,18 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
     const [kind, value] = (req.args ?? []) as ArgsOf<"waitFor">;
     const script = waitForScript(kind, value);
     for (;;) {
-      let met = false;
       try {
-        met = (await browser.evaluate(script)) === true;
+        checked = fromPage(await browser.evaluate(script)) as ResultOf<"waitFor"> | undefined;
       } catch {
         // The document is being replaced: not yet.
       }
       if (cancelled) return { id: req.id, ok: false, error: "wait-for: cancelled" };
-      if (met || clock.now() >= deadline) {
-        await sync();
+      if (checked?.met || clock.now() >= deadline) {
+        await sync(deadline);
         return {
           id: req.id,
           ok: true,
-          result: { met, url: await browser.realUrl(), title: await browser.realTitle() },
+          result: checked ?? { met: false, url: await browser.realUrl(), title: await browser.realTitle() },
         };
       }
       await new Promise<void>((r) => {
@@ -724,6 +732,7 @@ export async function startDaemon(session: string, profile?: string): Promise<bo
               timeoutMs,
               timedOut: handle.timedOut,
               cancelAction: handle.cancelAction,
+              soFar: handle.soFar,
               recover: () => browser.interrupt(),
               phase: () => browser.phase,
               reply: (res) => {

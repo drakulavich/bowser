@@ -46,6 +46,7 @@ function fakeBrowser(over: Partial<Browser> = {}): Browser & { calls: Array<[str
     navigationPending: false,
     navigationDestination: async () => "https://x/",
     phase: "idle",
+    optionMissing: false,
     ...over,
   };
   return b;
@@ -390,6 +391,21 @@ describe("createHandler", () => {
     const res = createHandler(b, {}, clock)(req("select", ["#a", "nosuch", "d1"]), 950);
     expect(await clock.fulfilledAt(res)).toBe(950);
     expect(await res).toEqual({ id: 7, ok: true, result: false });
+  });
+
+  test("a select still running at its timeout, with its option known to be missing, answers that (#317)", async () => {
+    const b = fakeBrowser({ select: () => new Promise(() => {}), optionMissing: true });
+    const h = createHandler(b);
+    const replies: DaemonResponse[] = [];
+    dispatch(req("select", ["#a", "nosuch", "d1"]), {
+      handle: h,
+      soFar: h.soFar,
+      serialize: createSerializer(),
+      timeoutMs: 100,
+      reply: (r) => void replies.push(r),
+    });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 7, ok: true, result: false }]);
   });
 
   test("the dialogs a late read of the log finds go with the next reply (#323)", async () => {
@@ -2234,6 +2250,7 @@ describe("the waitFor op", () => {
     op: "waitFor",
     args: [kind, value],
   });
+  const page = (met: boolean) => JSON.stringify({ met, url: "https://x/moved", title: "X" });
   /** A browser whose check answers `answers[i]` on read i (the last one after), on `clock`. */
   function reads(answers: Array<boolean | Error | "hang">, over: Partial<Browser> = {}) {
     let i = 0;
@@ -2243,9 +2260,8 @@ describe("the waitFor op", () => {
         const a = answers[Math.min(i++, answers.length - 1)];
         if (a === "hang") return new Promise(() => {});
         if (a instanceof Error) throw a;
-        return a;
+        return page(a!);
       },
-      realUrl: async () => "https://x/moved",
       ...over,
     });
     return b;
@@ -2276,7 +2292,7 @@ describe("the waitFor op", () => {
   test("a dialog the page answered during the wait is reported with the result", async () => {
     const clock = manualClock();
     const log = JSON.stringify([{ type: "confirm", message: "sure?", state: "accepted" }]);
-    const b = reads([true], { evaluate: async (expr: string) => (expr.includes("log.splice") ? log : true) });
+    const b = reads([true], { evaluate: async (expr: string) => (expr.includes("log.splice") ? log : page(true)) });
     const p = createHandler(b, {}, clock)({ ...WAIT(), report: true }, 10_000);
     await clock.fulfilledAt(p);
     expect(await p).toEqual({
@@ -2328,7 +2344,7 @@ describe("the waitFor op", () => {
     const b = reads([true], {
       evaluate: async (expr: string) => {
         if (!expr.includes("log.splice")) events.push("read");
-        return true;
+        return page(true);
       },
     });
     // A getter, not a value: fakeBrowser's spread would copy a value once.
@@ -2337,10 +2353,56 @@ describe("the waitFor op", () => {
     expect(events).toEqual(["landed", "read"]);
   });
 
+  test("on a page whose every read takes 100 ms, the timeout still says the check never held and names the page (#317)", async () => {
+    const h = createHandler(
+      fakeBrowser({
+        evaluate: async () => {
+          await Bun.sleep(100);
+          return page(false);
+        },
+      }),
+    );
+    const replies: DaemonResponse[] = [];
+    dispatch(WAIT(1, "text", "Never"), { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 600, reply: (r) => void replies.push(r) });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 1, ok: true, result: { met: false, url: "https://x/moved", title: "X" } }]);
+  });
+
+  test("a check that held is the answer even when the read of the dialog log after it hangs", async () => {
+    const answers = [false, true];
+    const h = createHandler(fakeBrowser({ evaluate: async (expr: string) => (expr.includes("log.splice") ? new Promise(() => {}) : page(answers.shift()!)) }));
+    const replies: DaemonResponse[] = [];
+    dispatch(WAIT(), { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 400, reply: (r) => void replies.push(r) });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 1, ok: true, result: { met: true, url: "https://x/moved", title: "X" } }]);
+  });
+
+  test("what a timed-out wait-for found is not the next request's answer", async () => {
+    const h = createHandler(fakeBrowser({ evaluate: async () => page(false), click: () => new Promise(() => {}) }));
+    const replies: DaemonResponse[] = [];
+    const lane = { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 100, reply: (r: DaemonResponse) => void replies.push(r) };
+    dispatch(WAIT(), lane);
+    await waitFor(() => replies.length >= 1, 3000);
+    dispatch({ id: 2, op: "click", args: ["#b"] }, lane);
+    await waitFor(() => replies.length >= 2, 3000);
+    expect(replies).toEqual([
+      { id: 1, ok: true, result: { met: false, url: "https://x/moved", title: "X" } },
+      { id: 2, ok: false, error: "'click' timed out after 100ms" },
+    ]);
+  });
+
+  test("a page that answers no check before the timeout gets the plain timeout", async () => {
+    const h = createHandler(reads(["hang"]));
+    const replies: DaemonResponse[] = [];
+    dispatch(WAIT(), { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 100, reply: (r) => void replies.push(r) });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 1, ok: false, error: "'waitFor' timed out after 100ms" }]);
+  });
+
   test("the value reaches the page as data, quotes and all", async () => {
     const clock = manualClock();
     const b = reads([true]);
     await clock.fulfilledAt(createHandler(b, {}, clock)(WAIT(1, "text", `it's "there"`), 10_000));
-    expect(b.calls.find(([n]) => n === "evaluate")).toEqual(["evaluate", [`(document.body?.innerText ?? '').includes("it's \\"there\\"")`]]);
+    expect(b.calls.find(([n]) => n === "evaluate")![1][0]).toContain(`(document.body?.innerText ?? '').includes("it's \\"there\\"")`);
   });
 });
