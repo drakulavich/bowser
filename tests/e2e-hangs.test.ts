@@ -412,6 +412,7 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
       expect(stuck.error).toBe("'goto' timed out after 4000ms (in its 'navigate' step)");
       // Recovery starts 2 s after the timeout; the old reload freed the stalled body only after 8 s.
       process.env.BOWSER_OP_TIMEOUT_MS = "6000";
+      expect(await cmdEval(ctx, "location.pathname + ' ' + document.querySelector('h1')?.textContent")).toBe(`${path} Above`);
       expect(await cmdGoto(ctx, `${base}/form`)).toBe(`navigated to ${base}/form`);
       expect(await cmdEval(ctx, "document.title")).toBe("Form");
     },
