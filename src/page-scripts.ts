@@ -928,7 +928,7 @@ export const NAV_DESTINATION = "window[Symbol.for('bowser.nav')]?.url";
 export const TYPE_TARGET_MARK = `(() => { const el = document.activeElement; window[Symbol.for('bowser.typeTarget')] = el; return el?.isContentEditable === true; })()`;
 export const TYPE_TARGET_FOCUSED = `document.activeElement === window[Symbol.for('bowser.typeTarget')]`;
 
-/** wait-for's check and the page it was made on, in one read (#114); the value goes in as JSON, never spliced as text. */
+/** wait-for's check and the page it was made on, in one read, as PAGE_JSON text (#114); the value goes in as JSON, never spliced as text. */
 export function waitForScript(kind: "url" | "text" | "text-gone", value: string): string {
   const needle = JSON.stringify(value);
   // No body yet is a page still loading, not one whose text is gone.
@@ -937,7 +937,7 @@ export function waitForScript(kind: "url" | "text" | "text-gone", value: string)
     url: `location.href.includes(${needle})`,
     text: `(document.body?.innerText ?? '').includes(${needle})`,
   }[kind];
-  return `({ met: ${met}, url: location.href, title: document.title })`;
+  return `${PAGE_JSON}({ met: ${met}, url: location.href, title: document.title })`;
 }
 
 // A raw key event (pressKey in browser.ts) has keyCode 65 whatever its key

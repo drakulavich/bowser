@@ -314,6 +314,19 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
     expect(b.optionMissing).toBe(false);
   });
 
+  test("a select cancelled while a retry reads sends no script, though that read finds the option (#317)", async () => {
+    const clock = manualClock();
+    const { v, log } = polled(SELECT, visible, (n) => n >= 1);
+    const evaluate = v.evaluate;
+    v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr === hasOptionScript("#a", "v") ? 400 : 0));
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
+    clock.setTimeout(() => b.cancelAction!(), 300);
+    await clock.settledAt(action);
+    await expect(action).rejects.toThrow("request timed out before the action was sent");
+    expect(log).toEqual(["poll", "script", "poll", "read"]);
+  });
+
   test("a retry that finds another document no longer calls the option missing (#317)", async () => {
     const clock = manualClock();
     const { v } = polled(

@@ -2250,7 +2250,7 @@ describe("the waitFor op", () => {
     op: "waitFor",
     args: [kind, value],
   });
-  const page = (met: boolean) => ({ met, url: "https://x/moved", title: "X" });
+  const page = (met: boolean) => JSON.stringify({ met, url: "https://x/moved", title: "X" });
   /** A browser whose check answers `answers[i]` on read i (the last one after), on `clock`. */
   function reads(answers: Array<boolean | Error | "hang">, over: Partial<Browser> = {}) {
     let i = 0;
@@ -2403,9 +2403,6 @@ describe("the waitFor op", () => {
     const clock = manualClock();
     const b = reads([true]);
     await clock.fulfilledAt(createHandler(b, {}, clock)(WAIT(1, "text", `it's "there"`), 10_000));
-    expect(b.calls.find(([n]) => n === "evaluate")).toEqual([
-      "evaluate",
-      [`({ met: (document.body?.innerText ?? '').includes("it's \\"there\\""), url: location.href, title: document.title })`],
-    ]);
+    expect(b.calls.find(([n]) => n === "evaluate")![1][0]).toContain(`(document.body?.innerText ?? '').includes("it's \\"there\\"")`);
   });
 });

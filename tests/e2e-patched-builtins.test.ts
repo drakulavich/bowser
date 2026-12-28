@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 import type { CommandContext } from "../src/commands/context.ts";
 import { cmdClick, cmdFill } from "../src/commands/interaction.ts";
-import { cmdClose, cmdOpen } from "../src/commands/navigation.ts";
+import { cmdClose, cmdOpen, cmdWaitFor } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
 import { cmdSnapshot } from "../src/commands/snapshot.ts";
 import { loadState } from "../src/state.ts";
@@ -108,6 +108,11 @@ runOrSkip("e2e: a page with patched builtins (#76)", () => {
 
       test("eval of the page's own JSON.stringify still sees the page's builtins", async () => {
         expect(await cmdEval(ctx, "JSON.stringify(['x'])")).toMatch(/^"proto"$/m);
+      });
+
+      test("wait-for finds a text that is there (#317)", async () => {
+        const at = server!.url.toString() + variant;
+        expect(await cmdWaitFor(ctx, { text: "Warn" })).toBe(at);
       });
 
       test("a value's own toJSON, and Date's, still apply", async () => {

@@ -132,7 +132,7 @@ describe("a ref resolves only in the document whose snapshot saved it", () => {
 });
 
 test("--text-gone does not hold on a document that has no body yet", () => {
-  const gone = (document: object) => new Function("document", "location", `return ${waitForScript("text-gone", nasty)}`)(document, {}).met;
+  const gone = (document: object) => JSON.parse(new Function("document", "location", `return ${waitForScript("text-gone", nasty)}`)(document, {})).met;
   expect(gone({ body: null })).toBe(false);
   expect(gone({ body: { innerText: `x ${nasty}` } })).toBe(false);
   expect(gone({ body: { innerText: "done" } })).toBe(true);

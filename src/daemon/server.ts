@@ -583,13 +583,13 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
     const script = waitForScript(kind, value);
     for (;;) {
       try {
-        checked = (await browser.evaluate(script)) as ResultOf<"waitFor">;
+        checked = fromPage(await browser.evaluate(script)) as ResultOf<"waitFor"> | undefined;
       } catch {
         // The document is being replaced: not yet.
       }
       if (cancelled) return { id: req.id, ok: false, error: "wait-for: cancelled" };
       if (checked?.met || clock.now() >= deadline) {
-        await sync();
+        await sync(deadline);
         return {
           id: req.id,
           ok: true,
