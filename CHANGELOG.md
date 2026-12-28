@@ -22,6 +22,10 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **After a `goto` of a page that never finishes parsing times out, the session goes on.** A script that never
+  answers, or a body that stalls halfway, kept the `goto` running after its timeout, and the recovery reload
+  did not end it: every later command failed until `close`. Now the recovery stops the load, and the next
+  command runs about 2 s after the timeout, on what had loaded. (#363)
 - **`goto` and `open` to another `#fragment` of the open page answer at once.** WebKit reports no landing for
   a move within a page, so the command waited out its whole 30 s budget and exited 2, and the recovery
   reload then dropped the page's JavaScript state. Now the page moves as it does on a click on such a

@@ -2770,7 +2770,7 @@ describe("navigate caps its wait for load (ET-52)", () => {
     const { v } = hangingLoad(clock, {
       state: "loading",
       read: (expr) => {
-        if (expr === LEAVE_INITIAL_DOCUMENT) {
+        if (expr === LEAVE_INITIAL_DOCUMENT || expr === STOP_LOADING) {
           if (pending > 0) return Promise.reject(new Error("an evaluate is already pending"));
           return Promise.resolve(undefined);
         }
@@ -2786,7 +2786,7 @@ describe("navigate caps its wait for load (ET-52)", () => {
       },
     });
     v.url = "";
-    const b = onClock(v, fast, clock);
+    const b = onClock(v, slow, clock);
     void b.navigate("https://x/never");
     await new Promise((r) => setImmediate(r));
     await clock.settledAt(b.interrupt());
@@ -2797,9 +2797,12 @@ describe("navigate caps its wait for load (ET-52)", () => {
 
   // Greptile on #214: a watcher ended by a recovery won the race, and navigate
   // returned with go() pending.
-  test("a recovery that ends the watcher leaves navigate pending", async () => {
+  test.each([
+    ["is refused", () => Promise.reject(new Error("an evaluate is already pending"))],
+    ["lands nothing", () => Promise.resolve(undefined)],
+  ])("a recovery whose stop %s reloads once and leaves navigate pending", async (_, answer) => {
     const clock = manualClock();
-    const { v } = hangingLoad(clock, { state: "loading" });
+    const { v } = hangingLoad(clock, { state: "loading", read: (expr) => (expr === STOP_LOADING ? answer() : undefined) });
     const b = onClock(v, fast, clock);
     let settled = false;
     void b.navigate("https://x/hang").then(
@@ -2810,6 +2813,65 @@ describe("navigate caps its wait for load (ET-52)", () => {
     await clock.settledAt(b.interrupt());
     await clock.settledAt(new Promise((r) => clock.setTimeout(() => r(undefined), 3000)));
     expect(settled).toBe(false);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(1);
+  });
+
+  test("a recovery whose stop is reported 5 ms after it answers sends no reload", async () => {
+    const clock = manualClock();
+    const { v } = hangingLoad(clock, { state: "loading" });
+    const b = onClock(v, slow, clock);
+    void b.navigate("https://x/hang");
+    await clock.advance(1000);
+    const interrupted = b.interrupt();
+    await clock.settledAt(interrupted);
+    expect(await interrupted).toBe(true);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(0);
+  });
+
+  // The next command's evaluate is refused while the stop's is pending.
+  test("a recovery whose stop lands before it answers ends with the answer", async () => {
+    const clock = manualClock();
+    const { v } = hangingLoad(clock, {
+      state: "loading",
+      read: (expr) => {
+        if (expr !== STOP_LOADING) return undefined;
+        clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+        return new Promise((r) => {
+          clock.setTimeout(() => {
+            answered = true;
+            r(undefined);
+          }, 50);
+        });
+      },
+    });
+    let answered = false;
+    const b = onClock(v, slow, clock);
+    void b.navigate("https://x/hang");
+    await clock.advance(1000);
+    const answeredFirst = b.interrupt().then(() => answered);
+    await clock.settledAt(answeredFirst);
+    expect(await answeredFirst).toBe(true);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(0);
+  });
+
+  test("a recovery that gave up on the watcher's read sends no stop when the read ends", async () => {
+    const clock = manualClock();
+    const { v } = hangingLoad(clock, {
+      state: "loading",
+      read: (expr) =>
+        expr === LOAD_STATE
+          ? new Promise((r) => {
+              clock.setTimeout(() => r([2, "loading"]), 1500);
+            })
+          : undefined,
+    });
+    const b = onClock(v, slow, clock);
+    void b.navigate("https://x/hang");
+    await clock.advance(100);
+    void b.interrupt();
+    await clock.advance(3000);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(1);
+    expect(evaluated(v, STOP_LOADING)).toBe(0);
   });
 
   // Greptile on #214: go() rejected with the replaced navigation's -999

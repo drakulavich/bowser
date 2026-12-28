@@ -129,7 +129,8 @@ export interface Browser {
   forward(): Promise<void>;
   reload(): Promise<void>;
   close(): Promise<void>;
-  /** Try to free the view from a call that overran its budget: reload a
+  /** Try to free the view from a call that overran its budget: stop the
+   *  load a navigate or reload waits for; when that lands nothing, reload a
    *  committed page or leave the initial document (by script, or by
    *  navigate("about:blank") when an evaluate is stuck there). A refused
    *  reload falls back to a script reload. Waits up to settleMs for a
@@ -756,14 +757,24 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       // WebKit refuses the evaluates below while the load cap's read is pending.
       if (loadWatch && !loadWatch.over) {
         loadWatch.over = true;
-        let timer: unknown;
-        await Promise.race([
-          loadWatch.read,
-          new Promise<void>((r) => {
-            timer = clock.setTimeout(r, LOAD_READ_MS);
-          }),
-        ]);
-        clock.clearTimeout(timer);
+        // To the view, as below. A reload of a page held in parsing lands nothing, so the load is stopped instead (#363).
+        const at = landed;
+        const end = clock.now() + LOAD_READ_MS;
+        let waiting = true;
+        let stopping = true;
+        Promise.resolve(loadWatch.read)
+          .then(() => (waiting ? view.evaluate(STOP_LOADING) : undefined))
+          .catch(() => {})
+          .finally(() => {
+            stopping = false;
+          });
+        await settle(at, () => clock.now() < end);
+        waiting = false;
+        if (landed !== at) {
+          // WebKit refuses the next command's evaluate while this one is pending.
+          while (stopping && clock.now() < end) await sleep(10);
+          return true;
+        }
       }
       const before = landed;
       const arrivedBefore = arrived;
