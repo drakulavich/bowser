@@ -1017,7 +1017,10 @@ export function wrapView(
                 optionMissing = false;
                 throw err;
               }
-              if (isGone(target)) return target;
+              if (isGone(target)) {
+                optionMissing = false;
+                return target;
+              }
               // A retry only reads until the option is there: a script still in flight at the timeout would select after the command failed.
               if (!optionMissing || (await nav.waiting(() => nav.ask(hasOptionScript(selector, value), end - clock.now()))) === true) {
                 optionMissing = false;

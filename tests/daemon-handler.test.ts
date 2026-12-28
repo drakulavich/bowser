@@ -2250,6 +2250,7 @@ describe("the waitFor op", () => {
     op: "waitFor",
     args: [kind, value],
   });
+  const page = (met: boolean) => ({ met, url: "https://x/moved", title: "X" });
   /** A browser whose check answers `answers[i]` on read i (the last one after), on `clock`. */
   function reads(answers: Array<boolean | Error | "hang">, over: Partial<Browser> = {}) {
     let i = 0;
@@ -2259,9 +2260,8 @@ describe("the waitFor op", () => {
         const a = answers[Math.min(i++, answers.length - 1)];
         if (a === "hang") return new Promise(() => {});
         if (a instanceof Error) throw a;
-        return a;
+        return page(a!);
       },
-      realUrl: async () => "https://x/moved",
       ...over,
     });
     return b;
@@ -2292,7 +2292,7 @@ describe("the waitFor op", () => {
   test("a dialog the page answered during the wait is reported with the result", async () => {
     const clock = manualClock();
     const log = JSON.stringify([{ type: "confirm", message: "sure?", state: "accepted" }]);
-    const b = reads([true], { evaluate: async (expr: string) => (expr.includes("log.splice") ? log : true) });
+    const b = reads([true], { evaluate: async (expr: string) => (expr.includes("log.splice") ? log : page(true)) });
     const p = createHandler(b, {}, clock)({ ...WAIT(), report: true }, 10_000);
     await clock.fulfilledAt(p);
     expect(await p).toEqual({
@@ -2344,7 +2344,7 @@ describe("the waitFor op", () => {
     const b = reads([true], {
       evaluate: async (expr: string) => {
         if (!expr.includes("log.splice")) events.push("read");
-        return true;
+        return page(true);
       },
     });
     // A getter, not a value: fakeBrowser's spread would copy a value once.
@@ -2354,22 +2354,31 @@ describe("the waitFor op", () => {
   });
 
   test("on a page whose every read takes 100 ms, the timeout still says the check never held and names the page (#317)", async () => {
-    const slow =
-      <T>(value: T) =>
-      async () => {
-        await Bun.sleep(100);
-        return value;
-      };
-    const b = fakeBrowser({ evaluate: slow(false), realUrl: slow("https://x/moved"), realTitle: slow("Moved") });
-    const h = createHandler(b);
+    const h = createHandler(
+      fakeBrowser({
+        evaluate: async () => {
+          await Bun.sleep(100);
+          return page(false);
+        },
+      }),
+    );
     const replies: DaemonResponse[] = [];
     dispatch(WAIT(1, "text", "Never"), { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 600, reply: (r) => void replies.push(r) });
     await waitFor(() => replies.length >= 1, 3000);
-    expect(replies).toEqual([{ id: 1, ok: true, result: { met: false, url: "https://x/moved", title: "Moved" } }]);
+    expect(replies).toEqual([{ id: 1, ok: true, result: { met: false, url: "https://x/moved", title: "X" } }]);
+  });
+
+  test("a check that held is the answer even when the read of the dialog log after it hangs", async () => {
+    const answers = [false, true];
+    const h = createHandler(fakeBrowser({ evaluate: async (expr: string) => (expr.includes("log.splice") ? new Promise(() => {}) : page(answers.shift()!)) }));
+    const replies: DaemonResponse[] = [];
+    dispatch(WAIT(), { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 400, reply: (r) => void replies.push(r) });
+    await waitFor(() => replies.length >= 1, 3000);
+    expect(replies).toEqual([{ id: 1, ok: true, result: { met: true, url: "https://x/moved", title: "X" } }]);
   });
 
   test("what a timed-out wait-for found is not the next request's answer", async () => {
-    const h = createHandler(fakeBrowser({ evaluate: async () => false, click: () => new Promise(() => {}) }));
+    const h = createHandler(fakeBrowser({ evaluate: async () => page(false), click: () => new Promise(() => {}) }));
     const replies: DaemonResponse[] = [];
     const lane = { handle: h, soFar: h.soFar, serialize: createSerializer(), timeoutMs: 100, reply: (r: DaemonResponse) => void replies.push(r) };
     dispatch(WAIT(), lane);
@@ -2377,7 +2386,7 @@ describe("the waitFor op", () => {
     dispatch({ id: 2, op: "click", args: ["#b"] }, lane);
     await waitFor(() => replies.length >= 2, 3000);
     expect(replies).toEqual([
-      { id: 1, ok: true, result: { met: false, url: "https://x/", title: "X" } },
+      { id: 1, ok: true, result: { met: false, url: "https://x/moved", title: "X" } },
       { id: 2, ok: false, error: "'click' timed out after 100ms" },
     ]);
   });
@@ -2394,6 +2403,9 @@ describe("the waitFor op", () => {
     const clock = manualClock();
     const b = reads([true]);
     await clock.fulfilledAt(createHandler(b, {}, clock)(WAIT(1, "text", `it's "there"`), 10_000));
-    expect(b.calls.find(([n]) => n === "evaluate")).toEqual(["evaluate", [`(document.body?.innerText ?? '').includes("it's \\"there\\"")`]]);
+    expect(b.calls.find(([n]) => n === "evaluate")).toEqual([
+      "evaluate",
+      [`({ met: (document.body?.innerText ?? '').includes("it's \\"there\\""), url: location.href, title: document.title })`],
+    ]);
   });
 });

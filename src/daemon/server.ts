@@ -443,7 +443,8 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
   // they must not take reports.
   const abandoned = new WeakSet<DaemonRequest>();
   let cancelled = false;
-  let notMet: ResultOf<"waitFor"> | undefined;
+  /** What the last check of the request's wait-for answered. */
+  let checked: ResultOf<"waitFor"> | undefined;
   const claim = (req: DaemonRequest): DialogReport[] | undefined => {
     // Only a command that prints dialogs takes the reports (never an urgent
     // reply, such as the ping every connect sends); the rest leave them queued.
@@ -457,7 +458,7 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
     if (!IS_URGENT.has(req.op)) {
       browser.resetActionCancellation?.();
       cancelled = false;
-      notMet = undefined;
+      checked = undefined;
     }
     // A ref resolved before the pending navigation lands would be acted on
     // in the next document (#105).
@@ -474,7 +475,7 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
       cancelled = true;
       browser.cancelAction?.();
     },
-    soFar: () => notMet ?? (browser.optionMissing ? false : undefined),
+    soFar: () => checked ?? (browser.optionMissing ? false : undefined),
     timedOut: (req: DaemonRequest) => {
       const dialogs = claim(req);
       abandoned.add(req);
@@ -581,20 +582,18 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
     const [kind, value] = (req.args ?? []) as ArgsOf<"waitFor">;
     const script = waitForScript(kind, value);
     for (;;) {
-      let met = false;
       try {
-        met = (await browser.evaluate(script)) === true;
-        notMet = met ? undefined : { met, url: await browser.realUrl(), title: await browser.realTitle() };
+        checked = (await browser.evaluate(script)) as ResultOf<"waitFor">;
       } catch {
         // The document is being replaced: not yet.
       }
       if (cancelled) return { id: req.id, ok: false, error: "wait-for: cancelled" };
-      if (met || clock.now() >= deadline) {
+      if (checked?.met || clock.now() >= deadline) {
         await sync();
         return {
           id: req.id,
           ok: true,
-          result: { met, url: await browser.realUrl(), title: await browser.realTitle() },
+          result: checked ?? { met: false, url: await browser.realUrl(), title: await browser.realTitle() },
         };
       }
       await new Promise<void>((r) => {

@@ -314,6 +314,20 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
     expect(b.optionMissing).toBe(false);
   });
 
+  test("a retry that finds another document no longer calls the option missing (#317)", async () => {
+    const clock = manualClock();
+    const { v } = polled(
+      SELECT,
+      (n) => (n === 0 ? visible(n) : ["other", n, 10, 20, 100, 40, true]),
+      () => false,
+    );
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
+    await clock.fulfilledAt(action);
+    expect(await action).toEqual({ gone: true });
+    expect(b.optionMissing).toBe(false);
+  });
+
   test("once a retry sends its script, the option no longer counts as missing (#317)", async () => {
     const clock = manualClock();
     let sent = 0;
