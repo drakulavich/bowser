@@ -590,11 +590,11 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
       }
       if (cancelled) return { id: req.id, ok: false, error: "wait-for: cancelled" };
       if (met || clock.now() >= deadline) {
-        await sync(met ? Infinity : deadline);
+        await sync();
         return {
           id: req.id,
           ok: true,
-          result: notMet ?? { met, url: await browser.realUrl(), title: await browser.realTitle() },
+          result: { met, url: await browser.realUrl(), title: await browser.realTitle() },
         };
       }
       await new Promise<void>((r) => {
