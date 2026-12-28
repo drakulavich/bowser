@@ -120,8 +120,8 @@ export interface StuckMark {
  *    has already been told it failed;
  *  - a request still waiting at the gate for another connection's commands
  *    says so, and is dropped the same way.
- *  If the op is still running once `recover` resolves, whatever it returned,
- *  the session is marked stuck until the op settles. Every request waiting
+ *  If the op is still running once `recover` resolves, or FREED_SETTLE_MS
+ *  after one that freed the view, the session is marked stuck until the op settles. Every request waiting
  *  then is answered at once, and so is one that arrives or reaches the gate
  *  meanwhile, which enters neither the gate nor the serializer.
  *  Every request ahead of a queued one arrived earlier with the same budget,
@@ -129,6 +129,9 @@ export interface StuckMark {
 /** How long a timed-out op may still settle on its own before `recover`
  *  reloads the page under it (capped by the budget). */
 const RECOVERY_GRACE_MS = 2000;
+/** How long an op may take to end after `recover` freed the view: the landing
+ *  that ends the recovery is the one the op itself still has to notice. */
+const FREED_SETTLE_MS = 500;
 /** How long before its timer a handler's own failure is due, so that failure,
  *  not the plain timeout, is what the client hears. */
 const REPLY_MARGIN_MS = 50;
@@ -171,6 +174,7 @@ export function dispatch(req: DaemonRequest, lane: Lane): void {
   let grace: ReturnType<typeof setTimeout> | undefined;
   let orphan: ReturnType<typeof setTimeout> | undefined;
   let recovery: Promise<unknown> | undefined;
+  const ended = Promise.withResolvers<void>();
   const mine = { op: req.cmd ?? req.op };
   const onStuck = (op: string): void => {
     answer({ id: req.id, ok: false, error: stuckMessage(op) });
@@ -231,7 +235,8 @@ export function dispatch(req: DaemonRequest, lane: Lane): void {
       recovery = lane
         .recover?.()
         .catch(() => false)
-        .then(() => {
+        .then(async (freed) => {
+          if (freed) await Promise.race([ended.promise, Bun.sleep(FREED_SETTLE_MS)]);
           if (settled || !lane.mark) return;
           lane.mark.stuck = mine;
           for (const w of [...(waiting ?? [])]) w(mine.op);
@@ -262,6 +267,7 @@ export function dispatch(req: DaemonRequest, lane: Lane): void {
           res = { ...res, error: timeoutMessage(req, budget) };
         }
         settled = true;
+        ended.resolve();
         if (lane.mark?.stuck === mine) lane.mark.stuck = undefined;
         // Settled within the grace: no reload, and the next op starts now.
         clearTimeout(grace);

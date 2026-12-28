@@ -1480,6 +1480,18 @@ describe("a stuck session", () => {
     expect(s.replies.map(([, r]) => r).slice(1)).toEqual([{ id: 2, ok: true, result: "evaluate" }]);
   });
 
+  test("an op that ends just after its recovery freed the view leaves no mark", async () => {
+    const s = stuckLanes(async () => {
+      setTimeout(s.release, 5);
+      return true;
+    });
+    const { lane } = s;
+    dispatch({ id: 1, op: "reload", args: [] }, lane({}));
+    dispatch({ id: 2, op: "evaluate", args: ["2"] }, lane({}, 1000));
+    await waitFor(() => s.replies.length >= 2, 3000);
+    expect(s.replies.map(([, r]) => r).slice(1)).toEqual([{ id: 2, ok: true, result: "evaluate" }]);
+  });
+
   test("ping is not affected while stuck", async () => {
     const { lane, replies, mark } = stuckLanes(async () => false);
     dispatch({ id: 1, op: "evaluate", args: ["new Promise(() => {})"] }, lane({}));
