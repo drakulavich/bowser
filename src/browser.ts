@@ -622,8 +622,8 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
     const at = landed;
     const page = await ask(MOVED_PAGE, timing.graceMs);
     if (!Array.isArray(page) || page[0] !== origin || origin === "sealed" || page[1] >= at - armedAt) return false;
-    const began = clock.now();
-    while (landed === at && clock.now() - began < timing.graceMs) await sleep(10);
+    const end = clock.now() + timing.graceMs;
+    await settle(at, () => clock.now() < end);
     if (landed !== at) return false;
     armedAt++;
     return true;
