@@ -33,7 +33,7 @@ export class DaemonClient implements DaemonConnection {
   private sock: Awaited<ReturnType<typeof Bun.connect>> | undefined;
   private nextId = 1;
   private pending = new Map<number, { resolve: (result: unknown) => void; reject: (err: Error) => void }>();
-  private closed = false;
+  closed = false;
   private notAnswering = false;
   private reported: DialogReport[] = [];
   private report = false;
@@ -355,6 +355,8 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // callers already know how to handle.
     answer = await withTimeout(client.request("ping"), HEALTH_PING_MS, "ping", clock);
   } catch {
+    // Read before close() sets it. A daemon that hung up is exiting, as in a restart or a close; one that is stuck keeps the connection (#378).
+    const hungUp = client.closed;
     // Close before falling through: a connected socket that is never closed
     // keeps the process alive after the command has printed its answer.
     client.close();
@@ -363,7 +365,7 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // would leave two browser processes for one session, while the old one
     // would no longer be addressable by its pidfile. Reported before the
     // spawn: false case, so `close` can tell it from a stale socket (F3).
-    if (connected) throw new DaemonNotAnswering(session);
+    if (connected && !hungUp) throw new DaemonNotAnswering(session);
     if (opts.spawn === false) throw new NoDaemon(session);
     // A daemon ran here (it left state.json) and none answers now: its
     // browser exited. Only `open` may start another; `close` never spawns.
