@@ -20,7 +20,7 @@ The page as Markdown, for reading. When the page offers its own Markdown (a clau
 
 ## A getByRole locator in place of a ref
 
-`bowser click "getByRole('button', { name: 'Save' })"`
+For example, `bowser click "getByRole('button', { name: 'Save' })"`.
 
 `click`, `fill`, `hover`, `check`, `uncheck` and `select` take `playwright-cli`'s role locator where they take a ref, with no snapshot before it. The element is found by the role and name a snapshot prints, and the reply names its ref. As in Playwright, `name` matches a part of the name in any case, and `exact: true` the whole name as written; without `name` the role alone counts. Nothing is waited for: an element that is not there yet is no match, so `wait-for` its text first.
 
