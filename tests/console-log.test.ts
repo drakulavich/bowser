@@ -25,13 +25,13 @@ describe("console log (#381)", () => {
     const { clock, log } = logAt();
     clock.ms = 100;
     log.landed();
-    clock.ms = 190;
+    clock.ms = 199;
     log.add("log", "old page");
     clock.ms = 200;
     log.add("log", "new page, first script");
     clock.ms = 300;
     log.landed();
-    expect(log.read(201).messages).toEqual([{ type: "log", text: "new page, first script" }]);
+    expect(log.read(200).messages).toEqual([{ type: "log", text: "new page, first script" }]);
   });
 
   test("a page go-back restored starts at its landing", () => {
@@ -59,7 +59,8 @@ describe("console log (#381)", () => {
       { type: "log", text: "at 30 ms" },
     ];
     expect(log.read(5)).toEqual({ messages: last.slice(1), dropped: true });
-    expect(log.read(25)).toEqual({ messages: last.slice(1) });
+    expect(log.read(20).dropped).toBe(true);
+    expect(log.read(21)).toEqual({ messages: last.slice(1) });
   });
 
   test("a message longer than the limit is dropped too, and the read says so", () => {

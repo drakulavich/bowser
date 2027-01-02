@@ -2030,6 +2030,7 @@ describe("console (#381)", () => {
   const messages = [
     { type: "log", text: "one" },
     { type: "trace", text: "two" },
+    { type: "debug", text: "detail" },
     { type: "warning", text: "three" },
     { type: "error", text: "four" },
   ];
@@ -2041,7 +2042,7 @@ describe("console (#381)", () => {
     [undefined, ["[LOG] one", "[WARNING] three", "[ERROR] four"]],
   ])("min-level %p prints that level and the more severe", async (level, lines) => {
     expect((await cmdConsole({ ...ctx(), connect: connect() }, level)).split("\n")).toEqual([
-      "Total messages: 4 (Errors: 1, Warnings: 1)",
+      "Total messages: 5 (Errors: 1, Warnings: 1)",
       `Returning ${lines.length} messages for level "${level ?? "info"}"`,
       "",
       ...lines,
@@ -2050,13 +2051,13 @@ describe("console (#381)", () => {
 
   test("debug prints them all, and says when older ones were dropped", async () => {
     expect(await cmdConsole({ ...ctx(), connect: connect(true) }, "debug")).toBe(
-      "Total messages: 4 (Errors: 1, Warnings: 1)\nSome messages were dropped\n\n[LOG] one\n[TRACE] two\n[WARNING] three\n[ERROR] four",
+      "Total messages: 5 (Errors: 1, Warnings: 1)\nSome messages were dropped\n\n[LOG] one\n[TRACE] two\n[DEBUG] detail\n[WARNING] three\n[ERROR] four",
     );
   });
 
   test("--json gives the counts and the messages of the level", async () => {
     expect(JSON.parse(await cmdConsole({ ...ctx(), json: true, connect: connect(true) }, "error"))).toEqual({
-      total: 4,
+      total: 5,
       errors: 1,
       warnings: 1,
       messages: [{ type: "error", text: "four" }],

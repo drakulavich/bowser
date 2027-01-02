@@ -40,8 +40,7 @@ export function createConsoleLog(maxChars = MAX_CHARS, now: () => number = Date.
     read(started) {
       // Messages come before the landing that names their page, so the page's own clock tells them from the last page's.
       // A page go-back restored began before the landing before its own: nothing it logged then is new.
-      // 1 ms less: a document's times moved by that much between reads (see DOC_ID).
-      const from = started < landingBefore ? lastLanding : started - 1;
+      const from = started < landingBefore ? lastLanding : started;
       const messages = kept.filter((m) => m.at >= from).map(({ type, text }) => ({ type, text }));
       return droppedAt >= from ? { messages, dropped: true } : { messages };
     },
