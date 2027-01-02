@@ -4,6 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   fillScript,
+  NAV_ARM,
+  NAV_COUNT,
   navsEnded,
   hoverScript,
   runCodeScript,
@@ -130,6 +132,17 @@ describe("a ref resolves only in the document whose snapshot saved it", () => {
   test("the same document goes on to the element lookup", () => {
     expect(inWindow(store("page-a"), "page-a")).toBeNull();
   });
+});
+
+test("a page left and then restored from the back-forward cache counts its navigations from zero (#368)", () => {
+  const navigation = new EventTarget();
+  const window = Object.assign(new EventTarget(), { navigation });
+  const read = (script: string) => new Function("window", `return ${script}`)(window);
+  read(NAV_ARM);
+  navigation.dispatchEvent(Object.assign(new Event("navigate"), { destination: { sameDocument: false, url: "https://x/b" } }));
+  expect(read(NAV_COUNT)).toBe(1);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(read(NAV_COUNT)).toBe(0);
 });
 
 test("navsEnded zeroes the page's count only when none of its navigations is still loading (#368)", () => {

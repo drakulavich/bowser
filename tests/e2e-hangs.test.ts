@@ -332,6 +332,22 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
   );
 
   test(
+    "a goto to an address that opens no page fails at once on a page the history went back to (#368)",
+    async () => {
+      const ctx = await openWith("nopageback", 8000);
+      await cmdEval(ctx, "window.kept = 'yes'");
+      await cmdEval(ctx, "void (location.href = '/form')");
+      expect(await waitFor(async () => (await cmdEval(ctx, "location.pathname").catch(() => "")) === "/form")).toBe(true);
+      await cmdHistory(ctx, "back");
+      expect(await cmdEval(ctx, "window.kept")).toBe("yes");
+      const goto = await timed(() => cmdGoto(ctx, `${base}/204`));
+      expect(goto.error).toContain("opens no page");
+      expect(goto.ms).toBeLessThan(2000);
+    },
+    openTimeout(8000, 10_000),
+  );
+
+  test(
     "F9: after a goto whose server never answers, the next command is bounded by its budget",
     async () => {
       const budget = 1000;
