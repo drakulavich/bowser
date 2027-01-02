@@ -5,6 +5,13 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **The actions take `getByRole('button', { name: 'Save' })` in place of a ref.** To press a button whose name it
+  knew, an agent took a snapshot and piped it through `grep`, which takes the first match and does not say there
+  were two. `click`, `fill`, `hover`, `check`, `uncheck` and `select` now find it themselves, and two matches fail
+  and list both refs. (#382)
+
 ### Fixed
 
 - **`fill` on a color input no longer opens the macOS colour picker.** `fill` clicked the input first; the picker
