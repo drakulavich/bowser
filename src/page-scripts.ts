@@ -780,6 +780,9 @@ export function dialogAnswerScript(answer: { accept: boolean; text?: string }): 
 // quote. Named here so this file really is every string bowser evaluates in
 // the page, which is what the layer rule claims.
 export const READ_URL = "location.href";
+
+/** When the page's parsing began, in epoch ms: after the last page's messages and before any of its own. */
+export const PARSE_STARTED = "performance.timing.domLoading";
 export const READ_TITLE = "document.title";
 /** The viewport in CSS pixels and the pixel ratio: what a failed
  *  screenshot checks against WebKit's capture limit (#69). */

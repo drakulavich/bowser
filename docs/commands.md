@@ -102,6 +102,25 @@ The command that caused the dialog reports it under `### Modal state`. With `--j
 
 Waits until the page URL or its visible text contains the value, or until the visible text no longer contains it. Use `--text-gone` with the loading text when you cannot know the result: `bowser click e4 && bowser wait-for --text-gone Preparing && bowser snapshot`. If the text is not there, it answers at once. When the command's budget runs out it fails with `wait-for: text "Preparing" still there after <ms>ms; the page is at <url>` (exit code 2).
 
+## console
+
+`console [min-level]`
+
+Prints what the page wrote with `console.log`, `info`, `warn`, `error`, `debug`, `trace` and `dir` since the last navigation, the messages logged while it loaded among them, in `playwright-cli`'s form without the source location:
+
+```
+Total messages: 4 (Errors: 1, Warnings: 1)
+Returning 1 messages for level "error"
+
+[ERROR] save failed {"status":500}
+```
+
+`min-level` is `error`, `warning`, `info` (the default) or `debug`; each includes the more severe ones. `--json` gives `{"total":4,"errors":1,"warnings":1,"messages":[{"type":"error","text":"…"}]}`, where `messages` holds the level asked for and the counts are of all.
+
+**An empty console does not mean "no errors".** WebKit through `Bun.WebView` (Bun 1.5.0) does not report an uncaught exception, a rejected promise or a failed request. It hands bowser the arguments as JSON, so an `Error` object prints as `{}`, and a function, a symbol or an object that refers to itself as `undefined`. `console.assert`, `table`, `count`, `time` and `group` do not arrive.
+
+The daemon keeps about the last million characters. When messages of this page were dropped, the answer says `Some messages were dropped` (`"dropped":true` under `--json`).
+
 ## screenshot
 
 Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` or `.jpeg` (quality 80); any other extension, or none, fails with exit code 1. `bowser screenshot --filename out.png` writes to `out.png` (relative paths resolve against your current directory); without `--filename` it writes `screenshot-<session>.png`, auto-incrementing (`-1`, `-2`, …) if that file already exists. The reply names the absolute path written and the image's size in pixels (`wrote /…/out.png (1600×1200)`, `{"ok":true,"filename":"/…/out.png","width":1600,"height":1200}`); `snapshot --filename` names the path too. The size follows the display's pixel ratio: an 800×600 viewport is 1600×1200 on a Retina display and 800×600 on one at ratio 1. `--scale=N` fixes it at `innerWidth·N × innerHeight·N` by scaling the capture down, or fails with exit code 1 when N is above the display's ratio, since bowser cannot render more pixels than the display has. A capture is the viewport, as in `playwright-cli` without `--full-page`; there are no element-bounded screenshots. WebKit cannot capture a viewport whose pixels fill 4 GiB. On a Retina display (pixel ratio 2) that is reached only near `resize`'s maximum: `resize 16384 16384` cannot be captured, `resize 16384 16383` can. `screenshot` then fails with exit code 1 and names the size to resize to. Before it captures, `screenshot` waits up to 5 s for the web fonts the page itself has asked for (not those of its iframes), such as a font first used by text a script added after the page loaded. If they are still loading after 5 s it captures anyway and adds `; fonts still loading` to the reply (`"fontsLoading":true` under `--json`): the image may show text in a fallback font or none at all, so retry, or check that the font URL answers.

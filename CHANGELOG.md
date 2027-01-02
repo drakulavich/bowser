@@ -7,6 +7,9 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **`console [min-level]` prints what the page wrote to its console since the last navigation.** A failed save that
+  only logs an error looked, from a snapshot, like a button that did nothing. Uncaught exceptions and failed
+  requests are not among the messages: WebKit does not report them to bowser. (#381)
 - **`click --diff` says what the click changed on the page.** After an action an agent took the whole snapshot again,
   160,000 characters on GitHub for a menu of 1,600. `click`, `fill`, `press`, `select`, `check` and `uncheck` now print
   the lines that are gone and the new ones, with refs for the next command. Without the flag nothing changes. (#379)

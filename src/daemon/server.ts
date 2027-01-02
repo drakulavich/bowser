@@ -380,6 +380,7 @@ const handlers: Handlers = {
   },
   uncheck: (browser, selector, doc, timeoutMs) => browser.setChecked(selector, false, doc, timeoutMs),
   resize: (browser, width, height) => browser.resize(width, height),
+  console: (browser) => browser.consoleMessages(),
   back: (browser) => browser.back(),
   forward: (browser) => browser.forward(),
   reload: (browser) => browser.reload(),

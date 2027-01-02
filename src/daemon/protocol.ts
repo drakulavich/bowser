@@ -48,6 +48,18 @@ export type Gone = { gone: true };
 export const GONE: Gone = { gone: true };
 export const isGone = (x: unknown): x is Gone => (x as Gone | null | undefined)?.gone === true;
 
+/** One console call of the page: its method (`warn` as `warning`) and its arguments as one line of text. */
+export interface ConsoleMessage {
+  type: string;
+  text: string;
+}
+
+export interface ConsoleRead {
+  messages: ConsoleMessage[];
+  /** Messages of the same page were dropped to bound the daemon's memory. */
+  dropped?: true;
+}
+
 /** What `screenshot --full-page` captured, in CSS pixels, and what the image may lack (#373). */
 export interface FullPageShot {
   height: number;
@@ -88,6 +100,7 @@ interface DaemonOps {
     result: { path: string; fontsLoading?: true; fullPage?: FullPageShot } | { dpr: number };
   };
   resize: { args: [width: number, height: number]; result: void };
+  console: { args: []; result: ConsoleRead };
   back: { args: []; result: void };
   forward: { args: []; result: void };
   reload: { args: []; result: void };

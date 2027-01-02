@@ -40,6 +40,7 @@ To only read a page, run `bowser markdown <url>`: one command, with no `open` be
 | `bowser dialog-accept [text]` / `dialog-dismiss` | Answer the next dialog; run it before the action |
 | `bowser screenshot [--filename=f] [--scale=N] [--full-page]` | PNG of the viewport (JPEG for a `.jpg`/`.jpeg` `--filename`), or of the whole page with `--full-page`, whose reply names what the image lacks (`; <main> scrolls on its own, …`); `; fonts still loading` in the reply means the text may be missing or in a fallback font: retry |
 | `bowser resize <width> <height>` | Set the viewport size |
+| `bowser console [min-level]` | The page's console messages since the last navigation; `error` prints only the errors. Uncaught exceptions and failed requests are not shown, so an empty console does not mean "no errors" |
 | `bowser go-back` / `go-forward` / `reload` | Navigation |
 | `bowser eval <expression>` | Evaluate JS in the page and print the result |
 | `bowser run-code <code>` | Run page JavaScript (`return` the result); not Playwright code |

@@ -24,6 +24,7 @@ function fakeBrowser(over: Partial<Browser> = {}): Browser & { calls: Array<[str
     };
   const b: Browser & { calls: typeof calls } = {
     calls,
+    consoleMessages: rec("consoleMessages", { messages: [] }),
     realUrl: rec("realUrl", "https://x/"),
     realTitle: rec("realTitle", "X"),
     navigate: rec("navigate", undefined),
