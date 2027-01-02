@@ -790,6 +790,85 @@ export const READ_VIEWPORT = "[innerWidth, innerHeight, devicePixelRatio]";
  *  capture behind it. */
 export const AWAIT_FONTS =
   "document.fonts ? Promise.race([document.fonts.ready.then(() => false), new Promise((r) => setTimeout(() => r(true), 5000))]) : false";
+
+// screenshot --full-page (#373). The page is scrolled at the session's own viewport, since a taller one changes every vh.
+// What the scripts change is kept on window until FULL_PAGE_END puts it back. Styles go through cssText: a page's CSP blocks a style attribute set as text.
+const FULL_PAGE = "Symbol.for('bowser.full-page')";
+const RESTYLE = String.raw`const restyle = (el, styles) => {
+    if (!kept.styles.has(el)) kept.styles.set(el, el.hasAttribute('style') ? el.style.cssText : null);
+    for (const [name, value] of Object.entries(styles)) el.style.setProperty(name, value, 'important');
+  };`;
+
+export interface FullPage {
+  /** In CSS pixels: the page, and the viewport. */
+  height: number;
+  width: number;
+  viewHeight: number;
+  viewWidth: number;
+  /** The viewport's height without a horizontal scrollbar, which takes room on a Mac with a mouse. */
+  screen: number;
+  stillLoading: boolean;
+  /** The tallest element that scrolls on its own, if it is at least half the viewport tall. */
+  scroller?: string;
+}
+
+/** Loads the lazy images, waits for images and fonts at most 5 s, lets sticky elements go to their place in the flow, and measures. */
+export const FULL_PAGE_START = String.raw`(async () => {
+  const kept = window[${FULL_PAGE}] = { styles: new Map(), lazy: [...document.querySelectorAll('img[loading=lazy]')], x: scrollX, y: scrollY };
+  ${RESTYLE}
+  for (const img of kept.lazy) img.loading = 'eager';
+  const loaded = [...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.addEventListener('load', r); i.addEventListener('error', r); }));
+  const stillLoading = await Promise.race([
+    Promise.all([...loaded, document.fonts && document.fonts.ready]).then(() => false),
+    new Promise((r) => setTimeout(() => r(true), 5000)),
+  ]);
+  const root = document.documentElement, body = document.body;
+  // A page that snaps would stop each scroll somewhere else.
+  for (const el of [root, body]) if (el && getComputedStyle(el).scrollSnapType !== 'none') restyle(el, { 'scroll-snap-type': 'none' });
+  let scroller;
+  for (const el of document.querySelectorAll('body, body *')) {
+    const s = getComputedStyle(el);
+    if (s.position === 'sticky') restyle(el, { position: 'relative', inset: 'auto' });
+    // <body>'s own overflow is the window's unless <html> has one.
+    if (!/auto|scroll/.test(s.overflowY) || s.visibility !== 'visible' || (el === body && getComputedStyle(root).overflowY === 'visible')) continue;
+    if (el.scrollHeight > el.clientHeight && el.clientHeight >= innerHeight / 2 && !(scroller && scroller.clientHeight >= el.clientHeight)) scroller = el;
+  }
+  const clipped = [root, body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowX));
+  const page = document.scrollingElement || root;
+  return {
+    height: page.scrollHeight, width: clipped ? innerWidth : page.scrollWidth, viewHeight: innerHeight, viewWidth: innerWidth, screen: Math.min(innerHeight, page.clientHeight), stillLoading,
+    ...(scroller ? { scroller: scroller.tagName.toLowerCase() + (scroller.id ? '#' + scroller.id : '') } : {}),
+  };
+})()`;
+
+/** Scrolls to `y`, past the first screen with the fixed elements hidden, and answers where the page stopped and its height there. */
+export function fullPageScrollScript(y: number): string {
+  return String.raw`(async () => {
+  const kept = window[${FULL_PAGE}];
+  if (!kept) throw new Error('screenshot: the page was replaced while it was captured');
+  ${RESTYLE}
+  scrollTo({ top: ${y}, left: 0, behavior: 'instant' });
+  if (${y} > 0) for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') restyle(el, { opacity: '0', transition: 'none' });
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return [scrollY, (document.scrollingElement || document.documentElement).scrollHeight];
+})()`;
+}
+
+/** Puts the page back and answers its height before that. */
+export const FULL_PAGE_END = String.raw`(() => {
+  const height = (document.scrollingElement || document.documentElement).scrollHeight;
+  const kept = window[${FULL_PAGE}];
+  if (!kept) throw new Error('screenshot: the page was replaced while it was captured');
+  delete window[${FULL_PAGE}];
+  for (const [el, style] of kept.styles) {
+    el.style.cssText = style ?? '';
+    if (style === null) el.removeAttribute('style');
+  }
+  for (const img of kept.lazy) img.loading = 'lazy';
+  scrollTo({ top: kept.y, left: kept.x, behavior: 'instant' });
+  return height;
+})()`;
+
 /** Recovery before the first commit (#48): the initial empty document
  *  leaves itself, which cancels a navigation stuck there. */
 export const LEAVE_INITIAL_DOCUMENT = "location.replace('about:blank')";
