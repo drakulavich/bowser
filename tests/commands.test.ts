@@ -2065,6 +2065,11 @@ describe("console (#381)", () => {
     });
   });
 
+  test("no messages: the counts alone, with no blank line after them", async () => {
+    const none = async () => fakeClient({ console: () => ({ messages: [] }) });
+    expect(await cmdConsole({ ...ctx(), connect: none })).toBe("Total messages: 0 (Errors: 0, Warnings: 0)");
+  });
+
   test("an unknown level is refused before the daemon is asked", async () => {
     const c = fakeClient();
     await expect(cmdConsole({ ...ctx(), connect: async () => c }, "warn")).rejects.toThrow(
