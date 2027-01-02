@@ -55,8 +55,12 @@ export async function cmdClick(ctx: CommandContext, ref: string, diff?: boolean)
   const doc = snapshotDoc(ctx, ref, saved);
   return withAction(ctx, diff, async (c) => {
     acted(ref, await c.request("click", [await liveSelector(c, target, { enabled: true, doc, hit: true }), doc]));
-    const state = await c.request("state");
-    return [{ ok: true, ref, element: element(target), url: state.url }, `clicked ${ref} (${target.role} "${target.name}")`, () => syncState(prev, state)];
+    const after = async () => {
+      const state = await c.request("state");
+      await syncState(prev, state);
+      return { url: state.url };
+    };
+    return [{ ok: true, ref, element: element(target) }, `clicked ${ref} (${target.role} "${target.name}")`, after];
   });
 }
 

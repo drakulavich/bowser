@@ -17,7 +17,7 @@ It drives the WebKit engine macOS already has, through [`Bun.WebView`](https://b
 
 ## Password values stay out of snapshots
 
-A filled `<input type="password">` prints in a snapshot as `textbox "Password" [ref=e3]`, with no value, `state.json` does not store it, and it adds nothing to another element's name. `fill` and `type` never echo the text they entered, in any field. To keep a secret out of the process arguments as well, pipe it in with `fill --stdin`:
+A filled `<input type="password">` prints in a snapshot as `textbox "Password" [ref=e3]`, with no value, `state.json` does not store it, and it adds nothing to another element's name. `fill` and `type` never echo the text they entered, in any field; only `fill --diff` prints the new text of a field that is not a password field, and it is refused with `--stdin`. To keep a secret out of the process arguments as well, pipe it in with `fill --stdin`:
 
 ```bash
 op read op://vault/app/password | bowser fill e4 --stdin   # prints: filled e4 (textbox "Password")

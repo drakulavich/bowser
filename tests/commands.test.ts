@@ -3086,28 +3086,50 @@ describe("an action's --diff (#379)", () => {
     expect(await loadState(session)).toEqual({ name: session, url: "https://x/next", title: "Next", refs, doc: "d", updatedAt: expect.any(Number) });
   });
 
-  test("a second snapshot that fails: the action's reply, why there is no list, and the session's refs and document as they were", async () => {
-    const { text, json } = await both([snap([save]), new Error("page crashed")]);
-    expect(text).toBe("clicked e5 (button \"Save\")\nthe changes cannot be listed: page crashed; run 'bowser snapshot'");
-    expect(json).toEqual({ ...today, changed: null });
-    const saved = (await loadState(session))!;
-    expect([saved.doc, saved.refs.map((r) => r.id)]).toEqual(["d", ["e1", "e2", "e3", "e5"]]);
-  });
-
+  const SECRET = "hunter2-S3cr3t!";
+  const quoting = () => {
+    throw new Error(`page error quoting ${SECRET}`);
+  };
+  const noUrl = { ok: true, ref: "e5", element: { role: "button", name: "Save" } };
+  const filled = { ok: true, ref: "e1", element: { role: "textbox", name: "textbox" } };
+  /** Each step after the action, and what the action's own JSON still has when it fails. */
   test.each([
-    ["click", ["e5"], 'clicked e5 (button "Save")', today],
-    ["press", ["Enter"], "pressed Enter", { ok: true, key: "Enter" }],
-  ])("a session's state that cannot be written after a %s is the same reply, not a failure", async (name, positional, reply, fields) => {
+    ["click", ["e5"], "state", noUrl],
+    ["click", ["e5"], "second snapshot", today],
+    ["click", ["e5"], "comparison", today],
+    ["click", ["e5"], "save", noUrl],
+    ["fill", ["e1", SECRET], "second snapshot", filled],
+    ["fill", ["e1", SECRET], "comparison", filled],
+    ["fill", ["e1", SECRET], "save", filled],
+  ] as const)("%s %j, then a %s that fails: the action's reply without the error's text, and the session as it was", async (name, positional, step, fields) => {
+    const second =
+      { "second snapshot": new Error(`page error quoting ${SECRET}`), comparison: { ...snap([]), tree: [null as never] } }[step as string] ?? snap([save]);
     for (const json of [false, true]) {
-      const c = await page([snap([save]), snap([save, "Done"])]);
-      await chmod(statePath(session), 0o444);
+      const c = await page([snap([save]), second], step === "state" ? { state: quoting } : {});
+      const { doc, refs } = (await loadState(session))!;
+      if (step === "save") await chmod(statePath(session), 0o444);
       try {
-        const answer = await act(c, name, positional, { diff: true }, json);
+        const answer = await act(c, name, [...positional], { diff: true }, json);
         if (json) expect(JSON.parse(answer)).toEqual({ ...fields, changed: null });
-        else expect(answer).toMatch(new RegExp(`^${RegExp.escape(reply)}\nthe changes cannot be listed: EACCES: .*; run 'bowser snapshot'$`));
+        else
+          expect(answer).toBe(
+            `${name === "click" ? 'clicked e5 (button "Save")' : 'filled e1 (textbox "textbox")'}\nthe changes cannot be listed; run 'bowser snapshot'`,
+          );
       } finally {
         await chmod(statePath(session), 0o644);
       }
+      expect(await loadState(session)).toMatchObject({ doc, refs });
+    }
+  });
+
+  test("without the flag a click whose state cannot be read or saved fails with that error", async () => {
+    await expect(act(await page([], { state: quoting }), "click", ["e5"], {})).rejects.toThrow("page error quoting");
+    const c = await page([]);
+    await chmod(statePath(session), 0o444);
+    try {
+      await expect(act(c, "click", ["e5"], {})).rejects.toThrow("EACCES");
+    } finally {
+      await chmod(statePath(session), 0o644);
     }
   });
 

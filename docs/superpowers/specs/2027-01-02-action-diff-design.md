@@ -60,7 +60,7 @@ clicked e174 (button "Code")
 | more than 200 lines | the first 200, then `… and 340 more lines: run 'bowser snapshot'` | all lines |
 | nothing changed | `nothing changed yet; for text that comes later: bowser wait-for --text <text>` | `"changed":{"removed":[],"added":[]}` |
 | another document loaded | `a new page: <url>; run 'bowser snapshot'` | `"newPage":true` |
-| the action worked; the second snapshot, or writing the session's state, failed | `the changes cannot be listed: <error>; run 'bowser snapshot'`, exit 0: the action must not be repeated | `"changed":null` |
+| the action worked, a step after it failed: reading the page's state, the second snapshot, the comparison, saving the session | `the changes cannot be listed; run 'bowser snapshot'`, exit 0: the action must not be repeated. The error is not quoted: it may hold the text just typed | `"changed":null`; `click`'s `url` is left out when the state could not be read or saved |
 | the first snapshot failed | its error, and nothing is done | as today |
 | the action failed | the error, as today | as today |
 
