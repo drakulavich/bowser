@@ -20,6 +20,7 @@ const PAGES: Record<string, string> = {
   stripes: Array.from({ length: 10 }, (_, i) => block(STRIPES[i % 4]!, "97px")).join(""),
   "body-100": `<style>html, body { height: 100% } body, main { overflow: auto }</style><main style="height: 1000px; background: blue"></main>`,
   snaps: `<style>html { scroll-snap-type: y mandatory } div { scroll-snap-align: start }</style>${STRIPES.map((color) => block(color, "250px")).join("")}`,
+  scrollbars: `<style>::-webkit-scrollbar { width: 15px; height: 15px; background: white }</style>${block("lime", "400px", "width: 400px")}${block("blue", "400px", "width: 1000px")}`,
   wide: `${block("lime", "400px", "width: 400px")}${block("blue", "400px", "width: 1000px")}`,
   pane: `<div id="pane" style="height: 200px; overflow: auto">${block("red", "500px")}</div>${block("blue", "600px")}`,
   grows: `${block("blue", "1000px")}<script>addEventListener("scroll", () => { if (!window.more) window.more = document.body.appendChild(Object.assign(document.createElement("div"), { style: "height: 500px" })); });</script>`,
@@ -68,7 +69,7 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
   });
 
   const evaluate = async (script: string) => JSON.parse(await cmdEval(ctx, `JSON.stringify(${script})`));
-  const PAGE_STATE = "[scrollX, scrollY, document.body.outerHTML]";
+  const PAGE_STATE = "[scrollX, scrollY, document.body.outerHTML, document.documentElement.clientWidth]";
 
   /** Opens the page, takes the image and answers the reply without its path, with the page's state around it. */
   async function shoot(page: string, { scrollTo = 0, fullPage = true } = {}) {
@@ -151,6 +152,12 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     expect((await read(file)).column).toEqual(["lime 0", "blue 400"]);
   }, 30_000);
 
+  test("scrollbars that take room, as on a Mac with a mouse, are not in the image", async () => {
+    const { reply, file } = await shoot("scrollbars");
+    expect(reply).toBe(`${size(800)}; the page is 1000 px wide, the image shows the first 400`);
+    expect(await read(file)).toEqual(await read((await shoot("wide")).file));
+  }, 30_000);
+
   test.each([
     ["pane", 800, "div#pane"],
     ["app", 300, "main"],
@@ -172,7 +179,7 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     expect((await read(file)).column).toEqual(["blue 0", "white 400"]);
   }, 30_000);
 
-  test.each(["local", "fixed-header", "sticky-bar"])(
+  test.each(["local", "fixed-header", "sticky-bar", "scrollbars"])(
     "%s is left as it was: scroll position, style and loading",
     async (page) => {
       const { before, after } = await shoot(page, { scrollTo: 200 });

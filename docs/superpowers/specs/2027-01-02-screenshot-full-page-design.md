@@ -53,7 +53,7 @@ The daemon's `screenshot` op takes a `fullPage` argument and does it all, so no 
 
 1. Set every `loading="lazy"` image to `eager` and wait for the page's images, up to the 5 s the web fonts already have,
    in the same wait.
-2. Turn off the page's scroll snapping. Give `position: sticky` elements `position: relative` with `inset: auto`: each then shows once, at its place in the flow.
+2. Hide the page's own scrollbars, which on a Mac with a mouse take 15 px of each capture. Turn off its scroll snapping. Give `position: sticky` elements `position: relative` with `inset: auto`: each then shows once, at its place in the flow.
 3. Read the page's height, `document.scrollingElement.scrollHeight`. Scroll to 0, then on by `innerHeight` until the height is reached, always at
    the left edge and at once (`behavior: "instant"`); at each stop wait two animation frames, read `scrollY`, capture.
    Before the second capture, `position: fixed` elements get `opacity: 0`, so each shows once, where the first screen has it.
@@ -101,6 +101,7 @@ Without `--full-page` the font note and `fontsLoading` stay as they are.
 | `html, body { height: 100% }` and a 3000 px `<main>` | 3000 px |
 | `scroll-snap-type: y mandatory`, which would move each stop | no row twice or missing |
 | a page that hides what sticks out at the right (`overflow-x: hidden`) | no "wide" note |
+| scrollbars that take room | none in the image |
 | a 2000 px wide table | the left `innerWidth`, and the "wide" note |
 | a page that scrolls and has a tall `overflow: auto` pane | the whole page, and the "scrolls on its own" note |
 | a list that loads more when scrolled | the height at the start, and the "grew" note |
