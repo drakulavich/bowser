@@ -203,7 +203,7 @@ runOrSkip("e2e: markdown", () => {
       );
     });
 
-    test("one citation's panel offers no click, and Escape brings the list's ref back", async () => {
+    test("one citation's panel offers no click, and Escape, which leaves the closed panel in the document, brings the list's ref back", async () => {
       await cmdOpen(ctx, `${base}/citations/page`);
       await cmdSnapshot(ctx);
       const one = (await loadState(ctx.session))!.refs.find((r) => r.name === "Auto1 Tech Blog")!;
@@ -214,7 +214,9 @@ runOrSkip("e2e: markdown", () => {
         "2 citations have no address in the text; the open panel's 1 link is at its end. 'bowser -s=markdown press Escape' closes the panel",
       ]);
       await cmdPress(ctx, "Escape");
-      expect(await cmdMarkdown(ctx)).toMatch(offer);
+      const closed = await cmdMarkdown(ctx);
+      expect(closed).toMatch(offer);
+      expect(closed.replace(offer, "")).toBe(TEXT);
     });
 
     test.each(["none", "no-list", "disabled-list", ...Object.keys(HIDINGS).map((how) => `list-${how}`)])(

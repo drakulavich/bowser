@@ -19,5 +19,5 @@
     document.body.insertAdjacentHTML("beforeend", `<dialog id="assistant-sources-dialog" data-bottom-sheet role="dialog" aria-labelledby="t" style="inset: 0"><button>Close</button><h2 id="t">Sources</h2><ul>${items}</ul></dialog>`);
     document.getElementById("assistant-sources-dialog").show();
   }
-  addEventListener("keydown", (e) => { if (e.key === "Escape") document.getElementById("assistant-sources-dialog")?.remove(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") document.getElementById("assistant-sources-dialog")?.close(); });
 </script>
