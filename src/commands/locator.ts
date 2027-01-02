@@ -40,7 +40,7 @@ function matches(node: { role: string; name: string }, { role, name, exact }: Ro
   return exact ? node.name === wanted : node.name.toLowerCase().includes(wanted.toLowerCase());
 }
 
-function find(tree: Array<AriaNode | string>, locator: RoleLocator): AriaNode[] {
+export function find(tree: Array<AriaNode | string>, locator: RoleLocator): AriaNode[] {
   return tree.flatMap((n) => (typeof n === "string" ? [] : [...(matches(n, locator) ? [n] : []), ...find(n.children, locator)]));
 }
 

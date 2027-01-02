@@ -7,6 +7,10 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **`markdown` says when a shared ChatGPT page has citations without an address.** They are buttons there, so the
+  report read as if it had no sources. The reply now ends with their number and the ref to click, and after that
+  click `markdown` prints the addresses, which it left out before. `--json` has the same in
+  `unresolvedCitations`. (#345)
 - **The actions take `getByRole('button', { name: 'Save' })` in place of a ref.** To press a button whose name it
   knew, an agent took a snapshot and piped it through `grep`, which takes the first match and does not say there
   were two. `click`, `fill`, `hover`, `check`, `uncheck` and `select` now find it themselves, and two matches fail
