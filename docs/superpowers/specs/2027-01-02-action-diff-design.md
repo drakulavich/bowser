@@ -59,6 +59,8 @@ clicked e174 (button "Code")
 | more than 200 lines | the first 200, then `… and 340 more lines: run 'bowser snapshot'` | all lines |
 | nothing changed | `nothing changed yet; for text that comes later: bowser wait-for --text <text>` | `"changed":{"removed":[],"added":[]}` |
 | another document loaded | `a new page: <url>; run 'bowser snapshot'` | `"newPage":true` |
+| the action worked, the second snapshot failed | `the page could not be read: <error>; run 'bowser snapshot'`, exit 0: the action must not be repeated | `"changed":null` |
+| the first snapshot failed | its error, and nothing is done | as today |
 | the action failed | the error, as today | as today |
 
 The fields of today's `--json` stay; `changed` or `newPage` is added to them.
@@ -67,8 +69,8 @@ The fields of today's `--json` stay; `changed` or `newPage` is added to them.
 
 A dialog's `### Modal state` stays where it is, before the heading.
 
-**Passwords:** the snapshot script never reads a password field's value, and the diff has no other source. A "show password" button turns the
-field into a text one: a field that is a password in either snapshot is printed without its value, in text and `--json`. `fill --stdin --diff` is a usage error:
+**Passwords:** the reply holds only what `snapshot` prints of the same page, so never the value of a password field. Once the page itself shows
+the password as text, after a "show password" button, `snapshot` prints it today and so does the diff. `fill --stdin --diff` is a usage error:
 piped text may be a secret in a plain field, and the diff would print what `--stdin` keeps out of the reply.
 
 ## Where the "before" comes from
@@ -99,7 +101,7 @@ On by default would cost each of ten fields in a form 37 to 102 ms, and change e
 | a link to `#part` of the page | not a new page |
 | two equal lines without a ref, one removed | that line once, `- ` |
 | 300 new lines | 200 and `… and 100 more lines: run 'bowser snapshot'` |
-| `fill` a password field, or click its "show password" or "hide password" button | the value is nowhere in the reply, in text and `--json` |
+| `fill` a password field | the value is nowhere in the reply, in text and `--json` |
 | a click that removes a button | its line, `- `, without the ref; the acknowledgement names it as today |
 | `fill e4 --stdin --diff` | a usage error, exit 1, nothing typed |
 | a click that fails (covered, disabled, gone) | today's error |
