@@ -28,7 +28,6 @@ import {
   keyWatchScript,
   moveScript,
   MOVED_PAGE,
-  navsEnded,
   ON_LANDING,
   OPEN_PAGE,
   PARSE_STARTED,
@@ -635,7 +634,9 @@ function navigationWatch(
   const opensNoPage = async (origin: unknown): Promise<boolean> => {
     const at = landed;
     const page = await ask(MOVED_PAGE, timing.graceMs);
-    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed" || page[1] !== 0) return false;
+    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed") return false;
+    // Nothing has landed on the initial document to begin its count.
+    if (page[1] !== 0 && !(page[1] == null && view.url === "")) return false;
     const end = clock.now() + timing.graceMs;
     await settle(at, () => clock.now() < end);
     return landed === at;
@@ -715,8 +716,6 @@ function navigationWatch(
         const ended = arrived !== arrivedBefore || (landed !== landedBefore && !cancelled(failure));
         if (kind !== "navigates") await awaitNavigation(before, wasLoading);
         else if (!ended) await unseenLandingOrCap(origin, (load) => follow(Infinity, load));
-        // A download ends without a landing; left in the count, it would read as still loading in opensNoPage.
-        if (arrived === arrivedBefore && landed !== landedBefore) evaluate(navsEnded(landed - armedAt)).catch(() => {});
         if (kind !== "acts" && arrived === arrivedBefore && landed !== landedBefore && failure && !cancelled(failure)) throw failure;
         return result;
       } finally {
