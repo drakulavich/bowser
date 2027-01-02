@@ -429,6 +429,18 @@ describe("connectOrSpawn health check", () => {
       server.stop(true);
     }
   });
+
+  test("open spawns no daemon beside one that hangs up: an upgrade restart may be starting its own (#378)", async () => {
+    const session = "exiting-open";
+    await ensureSessionDir(session);
+    const server = Bun.listen({ unix: socketPath(session), socket: { data: (s) => void s.end() } });
+    try {
+      // Off macOS the spawn path refuses with its own message, so a wrong turn starts no browser.
+      await expect(connectOrSpawn(session, { reopen: true, platform: "linux" })).rejects.toBeInstanceOf(DaemonNotAnswering);
+    } finally {
+      server.stop(true);
+    }
+  });
 });
 
 // A daemon that exits, crashes or is killed mid-request must not leave the

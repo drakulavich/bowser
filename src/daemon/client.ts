@@ -355,7 +355,7 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // callers already know how to handle.
     answer = await withTimeout(client.request("ping"), HEALTH_PING_MS, "ping", clock);
   } catch {
-    // Read before close() sets it. A daemon that hung up is exiting, as in a restart or a close; one that is stuck keeps the connection (#378).
+    // Read before close() sets it. A daemon that hung up is exiting, not stuck; `open` still must not spawn beside its restart (#378).
     const hungUp = client.closed;
     // Close before falling through: a connected socket that is never closed
     // keeps the process alive after the command has printed its answer.
@@ -365,7 +365,7 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // would leave two browser processes for one session, while the old one
     // would no longer be addressable by its pidfile. Reported before the
     // spawn: false case, so `close` can tell it from a stale socket (F3).
-    if (connected && !hungUp) throw new DaemonNotAnswering(session);
+    if (connected && (!hungUp || opts.reopen)) throw new DaemonNotAnswering(session);
     if (opts.spawn === false) throw new NoDaemon(session);
     // A daemon ran here (it left state.json) and none answers now: its
     // browser exited. Only `open` may start another; `close` never spawns.

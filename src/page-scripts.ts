@@ -1085,14 +1085,14 @@ export function setCheckedScript(selector: string, checked: boolean, doc?: strin
  *  native type enters nothing into them. */
 const FILL_SET_TYPES = ["date", "time", "datetime-local", "month", "week", "color"];
 
-/** Whether a click on the element opens the macOS colour picker: over 2 s on a CI runner, and nothing closes it (#378). */
+/** A click on a color input opens the macOS colour picker, and nothing closes it (#378). */
 export const opensColorPicker = (selector: string): string => `${find(selector)}?.type === 'color'`;
 
 /** What `fillScript` found: `type` means the caller types the text now;
  *  `set` means the page took it; the rest are refusals, value untouched. */
 export type FillOutcome = "type" | "set" | "disabled" | "readonly" | "nan" | "rejected" | "gone";
 
-/** Readies the element `fill` has just clicked (a colour input is only focused, here), and answers
+/** Readies the element `fill` has just clicked (a color input is focused here instead), and answers
  *  `{ outcome: FillOutcome, type }` with the input's type (or ""):
  *  - a disabled (fieldset included) or read-only element is refused;
  *  - on type=number, text Number() reads as NaN is refused, as playwright does;

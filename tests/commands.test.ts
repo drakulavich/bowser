@@ -1241,7 +1241,7 @@ describe("fill", () => {
     expect(ops).toEqual(["resolve", "evaluate", "click", "evaluate"]);
   });
 
-  test("a color input is not clicked: that opens the macOS colour picker (#378)", async () => {
+  test("a color input is hovered, which waits for it as a click does, not clicked: that opens the macOS colour picker (#378)", async () => {
     await saveState({
       name: session,
       url: "https://x",
@@ -1253,7 +1253,8 @@ describe("fill", () => {
     const answer = answering({ outcome: "set", type: "color" });
     const c = fakeClient({ evaluate: (expr) => (expr === opensColorPicker("input") ? true : answer(expr)) });
     expect(await cmdFill({ ...ctx(), connect: async () => c }, "e2", "#00ff00")).toBe('filled e2 (textbox "Colour")');
-    expect(c.calls.map((cl) => cl[0])).toEqual(["resolve", "evaluate", "evaluate"]);
+    expect(c.calls.map((cl) => cl[0])).toEqual(["resolve", "evaluate", "hover", "evaluate"]);
+    expect(c.calls[2]).toEqual(["hover", ["input", "d1"]]);
   });
 
   test("the page script carries the text, and its failure does not echo it", async () => {
