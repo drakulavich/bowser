@@ -858,7 +858,7 @@ export function fullPageScrollScript(y: number): string {
 export const FULL_PAGE_END = String.raw`(() => {
   const height = (document.scrollingElement || document.documentElement).scrollHeight;
   const kept = window[${FULL_PAGE}];
-  if (!kept) return height;
+  if (!kept) throw new Error('screenshot: the page was replaced while it was captured');
   delete window[${FULL_PAGE}];
   for (const [el, style] of kept.styles) {
     el.style.cssText = style ?? '';

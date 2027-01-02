@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json";
 import type { ActPhase, Browser } from "../src/browser.ts";
-import { createHandler, dispatch, type DaemonState, type StuckMark } from "../src/daemon/server.ts";
+import { createHandler, dispatch, type DaemonState, type Handler, type StuckMark } from "../src/daemon/server.ts";
 import { IS_URGENT, type DaemonRequest, type DaemonResponse, type DialogReport } from "../src/daemon/protocol.ts";
 import { createGate } from "../src/daemon/gate.ts";
 import { createSerializer } from "../src/serialize.ts";
 import { waitFor } from "./helpers/daemons.ts";
 import { manualClock } from "./helpers/manual-clock.ts";
-import { AWAIT_FONTS, READ_VIEWPORT } from "../src/page-scripts.ts";
+import { AWAIT_FONTS, FULL_PAGE_END, FULL_PAGE_START, type FullPage, fullPageScrollScript, READ_VIEWPORT } from "../src/page-scripts.ts";
 
 function fakeBrowser(over: Partial<Browser> = {}): Browser & { calls: Array<[string, unknown[]]> } {
   const calls: Array<[string, unknown[]]> = [];
@@ -267,6 +267,88 @@ describe("createHandler", () => {
         expect(await Bun.file(path).exists()).toBe(false);
       });
     });
+  });
+
+  describe("screenshot --full-page (#373)", () => {
+    /** A page two screens tall. `on` is called before each answer: with "start", "scroll", "capture" and "end". */
+    async function shoot(on: (step: string, handle: Handler) => void, screen = 2) {
+      const dir = await mkdtemp(join(tmpdir(), "bowser-handler-"));
+      const png = Buffer.from(await new Bun.Image(ONE_PX).resize(2, 2, { fit: "fill" }).png().bytes()).toString("base64");
+      const steps: string[] = [];
+      const at = (step: string) => {
+        steps.push(step);
+        on(step, handle);
+      };
+      const handle: Handler = createHandler(
+        fakeBrowser({
+          evaluate: async (script) => {
+            if (script === FULL_PAGE_START) {
+              at("start");
+              return { height: 4, width: 2, viewHeight: 2, viewWidth: 2, screen, stillLoading: false } satisfies FullPage;
+            }
+            if (script === FULL_PAGE_END) {
+              at("end");
+              return 4;
+            }
+            at("scroll");
+            return script === fullPageScrollScript(0) ? 0 : 2;
+          },
+          screenshot: async () => {
+            at("capture");
+            return png;
+          },
+        }),
+      );
+      try {
+        const path = join(dir, "shot.png");
+        const res = await handle(req("screenshot", [path, null, true]));
+        return { res, steps, written: await Bun.file(path).exists() };
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+    const ONE_PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+    test("captures each screen, puts the page back and writes the file", async () => {
+      const { res, steps, written } = await shoot(() => {});
+      expect(res).toMatchObject({ ok: true, result: { fullPage: { height: 4, width: 2 } } });
+      expect(steps).toEqual(["start", "scroll", "capture", "scroll", "capture", "end"]);
+      expect(written).toBe(true);
+    });
+
+    test.each([
+      ["start", ["start", "end"]],
+      ["capture", ["start", "scroll", "capture", "end"]],
+      ["end", ["start", "scroll", "capture", "scroll", "capture", "end"]],
+    ])("past its time limit at %p it stops, puts the page back and writes nothing", async (when, expected) => {
+      const { res, steps, written } = await shoot((step, handle) => {
+        if (step === when) handle.cancelAction();
+      });
+      expect(res).toMatchObject({ ok: false, error: "screenshot: cancelled" });
+      expect(steps).toEqual(expected);
+      expect(written).toBe(false);
+    });
+
+    test("a viewport with no height beside its scrollbar is refused before the first capture", async () => {
+      const { res, steps, written } = await shoot(() => {}, 0);
+      expect(res).toMatchObject({ ok: false, error: "screenshot: the viewport has no height beside its scrollbar; run 'bowser resize' to make it taller" });
+      expect(steps).toEqual(["start", "end"]);
+      expect(written).toBe(false);
+    });
+  });
+
+  test("a screenshot of the viewport past its time limit writes nothing", async () => {
+    const path = join(tmpdir(), `bowser-late-${process.pid}.png`);
+    const handle: Handler = createHandler(
+      fakeBrowser({
+        screenshot: async () => {
+          handle.cancelAction();
+          return "";
+        },
+      }),
+    );
+    expect(await handle(req("screenshot", [path]))).toMatchObject({ ok: false, error: "screenshot: cancelled" });
+    expect(await Bun.file(path).exists()).toBe(false);
   });
 
   describe("screenshot fonts", () => {

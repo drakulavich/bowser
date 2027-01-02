@@ -1,8 +1,10 @@
 // screenshot --full-page against the real browser (#373): one test per example of the spec, at a 400×300 viewport.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { openBrowser, type Browser } from "../src/browser.ts";
+import { createHandler } from "../src/daemon/server.ts";
 import { cmdClose, cmdGoto, cmdOpen } from "../src/commands/navigation.ts";
 import { cmdResize } from "../src/commands/interaction.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
@@ -20,6 +22,7 @@ const PAGES: Record<string, string> = {
   stripes: Array.from({ length: 10 }, (_, i) => block(STRIPES[i % 4]!, "97px")).join(""),
   "body-100": `<style>html, body { height: 100% } body, main { overflow: auto }</style><main style="height: 1000px; background: blue"></main>`,
   snaps: `<style>html { scroll-snap-type: y mandatory } div { scroll-snap-align: start }</style>${STRIPES.map((color) => block(color, "250px")).join("")}`,
+  mixed: `<div style="position: fixed; top: 0px; width: 100%; height: 20px; background: red;"></div>${block("blue", "500px")}${block("red", "20px", "position: sticky; top: 0px;")}${block("blue", "480px")}<img loading="lazy" src="/late.svg">`,
   scrollbars: `<style>::-webkit-scrollbar { width: 15px; height: 15px; background: white }</style>${block("lime", "400px", "width: 400px")}${block("blue", "400px", "width: 1000px")}`,
   wide: `${block("lime", "400px", "width: 400px")}${block("blue", "400px", "width: 1000px")}`,
   pane: `<div id="pane" style="height: 200px; overflow: auto">${block("red", "500px")}</div>${block("blue", "600px")}`,
@@ -63,9 +66,10 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     never.resolve(new Response());
     try {
       await cmdClose(ctx);
-    } catch {}
-    void server?.stop(true);
-    await rm(tmp, { recursive: true, force: true });
+    } finally {
+      void server?.stop(true);
+      await rm(tmp, { recursive: true, force: true });
+    }
   });
 
   const evaluate = async (script: string) => JSON.parse(await cmdEval(ctx, `JSON.stringify(${script})`));
@@ -79,6 +83,28 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     const file = join(tmp, `${page}-${fullPage}.png`);
     const reply = await cmdScreenshot(ctx, { filename: file, fullPage });
     return { file, reply: reply.replace(`wrote ${file} `, ""), before, after: await evaluate(PAGE_STATE) };
+  }
+  const views: Browser[] = [];
+  afterEach(async () => {
+    for (const view of views.splice(0)) await view.close();
+  });
+  /** A handler over a browser of its own on the "mixed" page, two screens tall, scrolled to 200; `capture` runs before each capture. */
+  async function withCaptures(capture: (n: number, view: Browser) => void | Promise<void>) {
+    const view = await openBrowser({});
+    views.push(view);
+    await view.resize(400, 600);
+    await view.navigate(`${server.url}mixed`);
+    await view.evaluate("scrollTo(0, 200)");
+    let n = 0;
+    const browser = Object.create(view, {
+      screenshot: {
+        value: async () => {
+          await capture(++n, view);
+          return view.screenshot();
+        },
+      },
+    }) as Browser;
+    return { view, handle: createHandler(browser), file: join(tmp, `failed-${views.length}-${Bun.randomUUIDv7()}.png`) };
   }
   const size = (height: number) => `(${400 * dpr}×${height * dpr})`;
 
@@ -189,12 +215,31 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     30_000,
   );
 
-  test("a page left during the capture fails and writes nothing", async () => {
-    await cmdGoto(ctx, `${server.url}stripes`);
-    await cmdEval(ctx, "void addEventListener('scroll', () => { delete window[Symbol.for('bowser.full-page')]; })");
-    const file = join(tmp, "left.png");
-    const err = await cmdScreenshot(ctx, { filename: file, fullPage: true }).catch((e: unknown) => e);
-    expect((err as Error).message).toContain("the page was replaced while it was captured");
+  test.each([
+    ["between two captures", 1],
+    ["during the last capture", 2],
+  ])(
+    "a page replaced %s fails and writes nothing",
+    async (_, captures) => {
+      const { handle, file } = await withCaptures(async (n, view) => {
+        if (n === captures) await view.navigate(`${server.url}stripes`);
+      });
+      const res = await handle({ id: 1, op: "screenshot", args: [file, null, true] });
+      expect(res).toMatchObject({ ok: false, error: expect.stringContaining("screenshot: the page was replaced while it was captured") });
+      expect(await Bun.file(file).exists()).toBe(false);
+    },
+    30_000,
+  );
+
+  test("a capture that fails leaves the page as it was", async () => {
+    const { handle, file, view } = await withCaptures((n) => {
+      if (n === 2) throw new Error("no capture");
+    });
+    const before = await view.evaluate(`JSON.stringify(${PAGE_STATE})`);
+    expect(JSON.parse(before as string)[1]).toBe(200);
+    const res = await handle({ id: 1, op: "screenshot", args: [file, null, true] });
+    expect(res).toMatchObject({ ok: false, error: "no capture" });
+    expect(await view.evaluate(`JSON.stringify(${PAGE_STATE})`)).toBe(before);
     expect(await Bun.file(file).exists()).toBe(false);
   }, 30_000);
 });

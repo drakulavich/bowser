@@ -346,9 +346,9 @@ function timeoutMessage(req: DaemonRequest, ms: number, phase?: ActPhase): strin
 
 // `state` and `dialog-answer` are excluded: they alone need the DaemonState
 // the daemon owns, so createHandler() answers them with closures instead.
-// `waitFor` needs the request's deadline and the handler's clock.
+// `waitFor` needs the request's deadline and the handler's clock, `screenshot` whether it timed out.
 type Handlers = {
-  [O in Exclude<Op, "state" | "dialog-answer" | "waitFor">]: (browser: Browser, ...args: ArgsOf<O>) => Promise<ResultOf<O>>;
+  [O in Exclude<Op, "state" | "dialog-answer" | "waitFor" | "screenshot">]: (browser: Browser, ...args: ArgsOf<O>) => Promise<ResultOf<O>>;
 };
 
 const handlers: Handlers = {
@@ -379,33 +379,37 @@ const handlers: Handlers = {
     if (isGone(answer)) return answer;
   },
   uncheck: (browser, selector, doc, timeoutMs) => browser.setChecked(selector, false, doc, timeoutMs),
-  screenshot: async (browser, path, scale, fullPage) => {
-    // The daemon writes the PNG itself so the ~140 KB base64 never crosses the socket.
-    const fontsLoading = !fullPage && (await browser.evaluate(AWAIT_FONTS)) === true;
-    let dpr: number | undefined;
-    if (scale != null) {
-      dpr = ((await browser.evaluate(READ_VIEWPORT)) as [number, number, number])[2];
-      if (scale > dpr) return { dpr };
-    }
-    const whole = fullPage ? await captureFullPage(browser) : undefined;
-    let png: Uint8Array = whole?.png ?? Buffer.from(await browser.screenshot(), "base64");
-    if (dpr !== undefined && scale !== dpr) png = await scalePng(png, scale! / dpr);
-    if (screenshotFormat(path) === "jpeg") png = await new Bun.Image(png).jpeg().bytes();
-    await Bun.write(path, png);
-    return { path, ...(fontsLoading && { fontsLoading }), ...(whole && { fullPage: whole.shot }) };
-  },
   resize: (browser, width, height) => browser.resize(width, height),
   back: (browser) => browser.back(),
   forward: (browser) => browser.forward(),
   reload: (browser) => browser.reload(),
 };
 
+/** `check` throws once the request has timed out: its client has been told so, and a file must not appear after that. */
+async function screenshot(browser: Browser, check: () => void, ...[path, scale, fullPage]: ArgsOf<"screenshot">): Promise<ResultOf<"screenshot">> {
+  // The daemon writes the PNG itself so the ~140 KB base64 never crosses the socket.
+  const fontsLoading = !fullPage && (await browser.evaluate(AWAIT_FONTS)) === true;
+  let dpr: number | undefined;
+  if (scale != null) {
+    dpr = ((await browser.evaluate(READ_VIEWPORT)) as [number, number, number])[2];
+    if (scale > dpr) return { dpr };
+  }
+  const whole = fullPage ? await captureFullPage(browser, check) : undefined;
+  let png: Uint8Array = whole?.png ?? Buffer.from(await browser.screenshot(), "base64");
+  if (dpr !== undefined && scale !== dpr) png = await scalePng(png, scale! / dpr);
+  if (screenshotFormat(path) === "jpeg") png = await new Bun.Image(png).jpeg().bytes();
+  check();
+  await Bun.write(path, png);
+  return { path, ...(fontsLoading && { fontsLoading }), ...(whole && { fullPage: whole.shot }) };
+}
+
 /** The page from its top to its end, a screen at a time at the session's own viewport (#373). */
-async function captureFullPage(browser: Browser): Promise<{ png: Uint8Array; shot: FullPageShot }> {
+async function captureFullPage(browser: Browser, check: () => void): Promise<{ png: Uint8Array; shot: FullPageShot }> {
   let page: FullPage;
   let png: Uint8Array;
   async function* captures(): AsyncGenerator<PngPart> {
     for (let y = 0; y < page.height; y += page.screen) {
+      check();
       const at = (await browser.evaluate(fullPageScrollScript(y))) as number;
       const capture = Buffer.from(await browser.screenshot(), "base64");
       // The last scroll stops short of y: the capture before it has the rows between.
@@ -414,6 +418,7 @@ async function captureFullPage(browser: Browser): Promise<{ png: Uint8Array; sho
   }
   try {
     page = (await browser.evaluate(FULL_PAGE_START)) as FullPage;
+    if (page.screen < 1) throw new Error("screenshot: the viewport has no height beside its scrollbar; run 'bowser resize' to make it taller");
     png = await joinPngs(captures());
   } catch (err) {
     await browser.evaluate(FULL_PAGE_END).catch(() => {});
@@ -563,9 +568,18 @@ export function createHandler(browser: Browser, state: DaemonState = {}, clock: 
               take(fromPage(await b.evaluate(dialogAnswerScript(text === undefined ? { accept } : { accept, text }))));
               shimmed = true;
             }
-          : Object.hasOwn(handlers, req.op)
-            ? handlers[req.op as keyof Handlers]
-            : undefined;
+          : req.op === "screenshot"
+            ? (b: Browser, ...args: ArgsOf<"screenshot">) =>
+                screenshot(
+                  b,
+                  () => {
+                    if (cancelled) throw new Error("screenshot: cancelled");
+                  },
+                  ...args,
+                )
+            : Object.hasOwn(handlers, req.op)
+              ? handlers[req.op as keyof Handlers]
+              : undefined;
     if (!fn) return { id: req.id, ok: false, error: `unknown op: ${req.op}` };
     try {
       // The one cast at the wire boundary: args arrived as JSON, the handler
