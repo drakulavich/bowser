@@ -901,13 +901,14 @@ const onClock = (v: ViewLike, timing: NavTiming, clock: Clock) => wrapView(v, ti
 // For "at once" checks: any wait for a landing costs at least graceMs.
 const slow = { graceMs: 1_000, settleMs: 2_000 };
 
-/** The calls without the mute script each landing runs. */
-const withoutMute = (calls: Calls): Calls => calls.filter(([n, a]) => !(n === "evaluate" && a[0] === ON_LANDING));
+/** The calls without the script each landing runs. */
+const withoutLanding = (calls: Calls): Calls => calls.filter(([n, a]) => !(n === "evaluate" && a[0] === ON_LANDING));
 /** The calls an action made, without the watch's own page reads. */
-const own = (calls: Calls): Calls => withoutMute(calls).filter(([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT || a[0] === DOC_ID)));
+const own = (calls: Calls): Calls =>
+  withoutLanding(calls).filter(([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT || a[0] === DOC_ID)));
 
-describe("wrapView mute (#227)", () => {
-  test("each landing mutes the page's media", async () => {
+describe("wrapView on a landing (#227, #368)", () => {
+  test("each landing mutes the page's media and starts the count of its navigations", async () => {
     const v = fakeView();
     wrapView(v, fast);
     v.land("https://x/a");
@@ -1829,13 +1830,13 @@ describe("navigate while the page navigates itself (ET-13)", () => {
   });
 
   /** As on WebKit (Bun 1.5.0): a 204, a download or a directory ends with this failure, and nothing lands after it. */
-  const noPage = (left: unknown) => {
+  const noPage = (left: unknown, origin = "d") => {
     const v = bouncing(async (v) => {
       v.onNavigationFailed?.(new Error("Frame load interrupted"));
       throw new Error("Frame load interrupted");
     });
     const answer = v.evaluate;
-    v.evaluate = async (expr) => (expr === DOC_ID ? "d" : expr === MOVED_PAGE ? left : answer(expr));
+    v.evaluate = async (expr) => (expr === DOC_ID ? origin : expr === MOVED_PAGE ? left : answer(expr));
     return v;
   };
 
@@ -1858,6 +1859,13 @@ describe("navigate while the page navigates itself (ET-13)", () => {
       expect(await outcome(v, clock)).toEqual({ at: 50, error: LEFT });
     });
   }
+
+  test("the same failure while the page left keeps no id, so a replacement would look the same, waits for the landing (#368)", async () => {
+    const clock = manualClock();
+    const v = noPage(["sealed", 0], "sealed");
+    clock.setTimeout(() => v.land(BOUNCED), 50);
+    expect(await outcome(v, clock)).toEqual({ at: 50, error: LEFT });
+  });
 
   test("the same failure followed at once by a landing the page did not count waits for it (#368)", async () => {
     const clock = manualClock();
@@ -2252,7 +2260,7 @@ describe("wrapView interrupt", () => {
     const interrupted = onClock(v, fast, clock).interrupt();
     expect(await clock.settledAt(interrupted)).toBe(30);
     expect(await interrupted).toBe(true);
-    expect(withoutMute(v.calls)).toEqual([["reload", []]]);
+    expect(withoutLanding(v.calls)).toEqual([["reload", []]]);
   });
 
   test("counts a successful landing that happens before reload resolves", async () => {
@@ -2340,7 +2348,7 @@ describe("wrapView interrupt", () => {
     const interrupted = onClock(v, fast, clock).interrupt();
     await clock.settledAt(interrupted);
     expect(await interrupted).toBe(true);
-    expect(withoutMute(v.calls)).toEqual([
+    expect(withoutLanding(v.calls)).toEqual([
       ["reload", []],
       ["evaluate", [CANCEL_PENDING_NAVIGATION]],
     ]);
@@ -2683,7 +2691,7 @@ describe("navigate caps its wait for load (ET-52)", () => {
   const evaluated = (v: Fake, expr: string) => v.calls.filter(([n, a]) => n === "evaluate" && a[0] === expr).length;
   /** The calls past the first `skip`, without the watch's own reads. */
   const after = (v: Fake, skip: number) =>
-    withoutMute(v.calls.slice(skip)).filter(
+    withoutLanding(v.calls.slice(skip)).filter(
       ([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT || a[0] === LOAD_STATE || a[0] === DOC_ID || a[0] === ENTRY_KEY)),
     );
 

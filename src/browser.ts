@@ -617,13 +617,11 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       await settle(at, () => !load.over);
     }
   };
-  /** After navigate()'s "Frame load interrupted": whether it was ours, so no landing follows (#368). One the page
-   *  started gives the same failure, while ours or its replacement still loads (ET-13): then the page has counted
-   *  as many navigations as have ended. The wait is for one it started before ON_LANDING ran. */
+  /** Whether "Frame load interrupted" ended our own navigation: more have ended since the page landed than it started (#368). */
   const opensNoPage = async (origin: unknown): Promise<boolean> => {
     const at = landed;
     const page = await ask(MOVED_PAGE, timing.graceMs);
-    if (!Array.isArray(page) || page[0] !== origin || page[1] >= at - armedAt) return false;
+    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed" || page[1] >= at - armedAt) return false;
     const began = clock.now();
     while (landed === at && clock.now() - began < timing.graceMs) await sleep(10);
     if (landed !== at) return false;
