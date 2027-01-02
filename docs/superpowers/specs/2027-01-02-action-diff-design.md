@@ -47,7 +47,8 @@ clicked e174 (button "Code")
    snapshot's refs are saved as the session's, as `snapshot` saves them: a printed ref works in the next `click`. The first is saved nowhere: the
    action still looks up the ref and the document the session had before the command, so a ref of an earlier page is refused as today.
 2. Both trees are rendered as `snapshot` renders them, and compared as sets of lines, each counted as often as it occurs, without
-   `[active]` and `[covered]`. First the lines that are gone, each after `- `, without indentation but with their own dash; then the new ones, after `+ `, with both. A ref is on one line only,
+   `[active]` and `[covered]`. First the lines that are gone, each after `- `, without indentation but with their own dash; then the new ones, after `+ `, with both. A gone line loses its `[ref=…]` when the second
+   snapshot has no such ref, so every ref in the reply works. A ref is on one line only,
    so no order has to be matched. A list whose items only changed places is not reported.
 3. The heading says "so far", since bowser cannot wait for requests on WebKit. It is the same whether the change is complete or not: the
    command cannot tell.
@@ -64,7 +65,8 @@ The fields of today's `--json` stay; `changed` or `newPage` is added to them.
 
 A dialog's `### Modal state` stays where it is, before the heading.
 
-**Passwords:** the snapshot script never reads a password field's value, and the diff has no other source. `fill --stdin --diff` is a usage error:
+**Passwords:** the snapshot script never reads a password field's value, and the diff has no other source. A "show password" button turns the
+field into a text one: a field that was a password in the first snapshot is printed without its value, in text and `--json`. `fill --stdin --diff` is a usage error:
 piped text may be a secret in a plain field, and the diff would print what `--stdin` keeps out of the reply.
 
 ## Where the "before" comes from
@@ -98,7 +100,8 @@ Going from 1 to 2 later changes one default. Going back takes something away tha
 | a link to `#part` of the page | not a new page |
 | two equal lines without a ref, one removed | that line once, `- ` |
 | 300 new lines | 200 and `… and 100 more lines: run 'bowser snapshot'` |
-| `fill` a password field | the value is nowhere in the reply, in text and `--json` |
+| `fill` a password field, or click its "show password" button | the value is nowhere in the reply, in text and `--json` |
+| a click that removes a button | its line, `- `, without the ref |
 | `fill e4 --stdin --diff` | a usage error, exit 1, nothing typed |
 | a click that fails (covered, disabled, gone) | today's error |
 | any of the six without `--diff` | today's reply, and no snapshot is taken |
