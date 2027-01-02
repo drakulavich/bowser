@@ -5,6 +5,7 @@
 import { fillScript, opensColorPicker, type FillOutcome } from "../page-scripts.ts";
 import type { KeyModifier } from "../daemon/protocol.ts";
 import type { Ref } from "../state.ts";
+import type { FlagSpec } from "../cli/parser.ts";
 import {
   acted,
   goneError,
@@ -19,6 +20,7 @@ import {
   type CommandContext,
   type Command,
 } from "./context.ts";
+import { withAction } from "./action-diff.ts";
 import { UserError } from "../errors.ts";
 import { refOf } from "./locator.ts";
 
@@ -48,14 +50,14 @@ function snapshotDoc(ctx: CommandContext, ref: string, doc: string | undefined):
   return doc;
 }
 
-export async function cmdClick(ctx: CommandContext, ref: string): Promise<string> {
+export async function cmdClick(ctx: CommandContext, ref: string, diff?: boolean): Promise<string> {
   const { prev, target, doc: saved } = await loadRef(ctx.session, ref);
   const doc = snapshotDoc(ctx, ref, saved);
-  return withPageClient(ctx, async (c) => {
+  return withAction(ctx, diff, async (c) => {
     acted(ref, await c.request("click", [await liveSelector(c, target, { enabled: true, doc, hit: true }), doc]));
     const state = await c.request("state");
     await syncState(prev, state);
-    return replyPage(ctx, c, { ok: true, ref, element: element(target), url: state.url }, `clicked ${ref} (${target.role} "${target.name}")`);
+    return [{ ok: true, ref, element: element(target), url: state.url }, `clicked ${ref} (${target.role} "${target.name}")`];
   });
 }
 
@@ -103,8 +105,9 @@ function readFillAnswer(found: unknown): { outcome: FillOutcome; type: string } 
 }
 
 /** With `stdin`, the text comes from standard input so a secret never
- *  reaches argv. In every mode the text is never echoed back. */
-export async function cmdFill(ctx: CommandContext, ref: string, text: string | undefined, opts: { stdin?: boolean } = {}): Promise<string> {
+ *  reaches argv. The text is echoed only by `diff`, as the field's new line. */
+export async function cmdFill(ctx: CommandContext, ref: string, text: string | undefined, opts: { stdin?: boolean; diff?: boolean } = {}): Promise<string> {
+  if (opts.stdin && opts.diff) throw new UserError("usage: fill --stdin takes no --diff, which would print the text");
   if (opts.stdin && text !== undefined) throw new UserError(`${FILL_USAGE} (not both)`);
   if (!opts.stdin && text === undefined) throw new UserError(FILL_USAGE);
   const value = opts.stdin ? withoutFinalNewline(await (ctx.readStdin ?? readStdin)()) : text!;
@@ -112,7 +115,7 @@ export async function cmdFill(ctx: CommandContext, ref: string, text: string | u
   const { target, doc: saved } = await loadRef(ctx.session, ref);
   requireKind("fill", ref, target);
   const doc = snapshotDoc(ctx, ref, saved);
-  return withPageClient(ctx, async (c) => {
+  return withAction(ctx, opts.diff, async (c) => {
     const selector = await liveSelector(c, target, { doc, hit: true });
     const picker = (await c.request("evaluate", [opensColorPicker(selector)])) === true;
     acted(ref, picker ? await c.request("hover", [selector, doc]) : await c.request("click", [selector, doc]));
@@ -123,7 +126,7 @@ export async function cmdFill(ctx: CommandContext, ref: string, text: string | u
     if (outcome === "nan") throw new UserError(`ref '${ref}' needs a number (input[type=number])`);
     if (outcome === "rejected") throw new UserError(`ref '${ref}' did not accept the value for input[type=${type}]`);
     if (outcome !== "set") acted(ref, await withholdingText("fill", value, () => c.request("type", [value, doc])));
-    return replyPage(ctx, c, { ok: true, ref, element: element(target) }, `filled ${ref} (${target.role} "${target.name}")`);
+    return [{ ok: true, ref, element: element(target) }, `filled ${ref} (${target.role} "${target.name}")`];
   });
 }
 
@@ -188,12 +191,12 @@ function parseKey(input: string): { key: string; modifiers: KeyModifier[] } {
   return { key, modifiers };
 }
 
-export async function cmdPress(ctx: CommandContext, input: string): Promise<string> {
+export async function cmdPress(ctx: CommandContext, input: string, diff?: boolean): Promise<string> {
   if (!input) throw new UserError("usage: bowser press <key>");
   const { key, modifiers } = parseKey(input);
-  return withPageClient(ctx, async (c) => {
+  return withAction(ctx, diff, async (c) => {
     await c.request("press", modifiers.length ? [key, modifiers] : [key]);
-    return replyPage(ctx, c, { ok: true, key: input }, `pressed ${input}`);
+    return [{ ok: true, key: input }, `pressed ${input}`];
   });
 }
 
@@ -206,32 +209,32 @@ export async function cmdHover(ctx: CommandContext, ref: string): Promise<string
   });
 }
 
-export async function cmdSelect(ctx: CommandContext, ref: string, value: string): Promise<string> {
+export async function cmdSelect(ctx: CommandContext, ref: string, value: string, diff?: boolean): Promise<string> {
   const { target, doc } = await loadRef(ctx.session, ref);
   requireKind("select", ref, target);
-  return withPageClient(ctx, async (c) => {
+  return withAction(ctx, diff, async (c) => {
     const found = acted(ref, await c.request("select", [await liveSelector(c, target, { enabled: true, doc, hit: "label" }), value, doc]));
     if (!found) throw new UserError(`ref '${ref}' has no option ${JSON.stringify(value)}`);
-    return replyPage(ctx, c, { ok: true, ref, element: element(target), value }, `selected ${ref} -> "${value}"`);
+    return [{ ok: true, ref, element: element(target), value }, `selected ${ref} -> "${value}"`];
   });
 }
 
-export async function cmdCheck(ctx: CommandContext, ref: string): Promise<string> {
+export async function cmdCheck(ctx: CommandContext, ref: string, diff?: boolean): Promise<string> {
   const { target, doc } = await loadRef(ctx.session, ref);
   requireKind("check", ref, target);
-  return withPageClient(ctx, async (c) => {
+  return withAction(ctx, diff, async (c) => {
     acted(ref, await c.request("check", [await liveSelector(c, target, { enabled: true, doc, hit: "label" }), doc]));
-    return replyPage(ctx, c, { ok: true, ref, element: element(target) }, `checked ${ref}`);
+    return [{ ok: true, ref, element: element(target) }, `checked ${ref}`];
   });
 }
 
-export async function cmdUncheck(ctx: CommandContext, ref: string): Promise<string> {
+export async function cmdUncheck(ctx: CommandContext, ref: string, diff?: boolean): Promise<string> {
   const { target, doc } = await loadRef(ctx.session, ref);
   requireKind("check", ref, target);
-  return withPageClient(ctx, async (c) => {
+  return withAction(ctx, diff, async (c) => {
     const done = acted(ref, await c.request("uncheck", [await liveSelector(c, target, { enabled: true, doc, hit: "label" }), doc]));
     if (done === false) throw new UserError(`ref '${ref}' is a radio button; select another option in its group to uncheck it`);
-    return replyPage(ctx, c, { ok: true, ref, element: element(target) }, `unchecked ${ref}`);
+    return [{ ok: true, ref, element: element(target) }, `unchecked ${ref}`];
   });
 }
 
@@ -254,13 +257,15 @@ export async function cmdResize(ctx: CommandContext, widthArg: string, heightArg
   });
 }
 
+const DIFF: FlagSpec = { name: "diff", kind: "boolean" };
+
 export const COMMANDS: Command[] = [
   {
     name: "click",
     summary: "Click the element with the given ref or getByRole locator",
     positional: [{ name: "ref", required: true }],
-    flags: [],
-    run: async (ctx, a) => cmdClick(ctx, await refOf(ctx, a.positional[0] ?? "")),
+    flags: [DIFF],
+    run: async (ctx, a) => cmdClick(ctx, await refOf(ctx, a.positional[0] ?? ""), a.flags.diff === true),
   },
   {
     name: "fill",
@@ -272,8 +277,8 @@ export const COMMANDS: Command[] = [
     ],
     // Not over MCP: the text is already a JSON string there, and the server's
     // own stdin is the JSON-RPC stream.
-    flags: [{ name: "stdin", kind: "boolean", mcp: false }],
-    run: async (ctx, a) => cmdFill(ctx, a.positional[0] ?? "", a.positional[1], { stdin: a.flags.stdin === true }),
+    flags: [{ name: "stdin", kind: "boolean", mcp: false }, DIFF],
+    run: async (ctx, a) => cmdFill(ctx, a.positional[0] ?? "", a.positional[1], { stdin: a.flags.stdin === true, diff: a.flags.diff === true }),
   },
   {
     name: "type",
@@ -286,8 +291,8 @@ export const COMMANDS: Command[] = [
     name: "press",
     summary: "Press a key or a combination (e.g. Enter, Tab, Shift+Tab, Meta+a)",
     positional: [{ name: "key", required: true }],
-    flags: [],
-    run: (ctx, a) => cmdPress(ctx, a.positional[0] ?? ""),
+    flags: [DIFF],
+    run: (ctx, a) => cmdPress(ctx, a.positional[0] ?? "", a.flags.diff === true),
   },
   {
     name: "hover",
@@ -303,22 +308,22 @@ export const COMMANDS: Command[] = [
       { name: "ref", required: true },
       { name: "value", required: true },
     ],
-    flags: [],
-    run: async (ctx, a) => cmdSelect(ctx, await refOf(ctx, a.positional[0] ?? ""), a.positional[1] ?? ""),
+    flags: [DIFF],
+    run: async (ctx, a) => cmdSelect(ctx, await refOf(ctx, a.positional[0] ?? ""), a.positional[1] ?? "", a.flags.diff === true),
   },
   {
     name: "check",
     summary: "Check the checkbox/radio with the given ref or getByRole locator",
     positional: [{ name: "ref", required: true }],
-    flags: [],
-    run: async (ctx, a) => cmdCheck(ctx, await refOf(ctx, a.positional[0] ?? "")),
+    flags: [DIFF],
+    run: async (ctx, a) => cmdCheck(ctx, await refOf(ctx, a.positional[0] ?? ""), a.flags.diff === true),
   },
   {
     name: "uncheck",
     summary: "Uncheck the checkbox with the given ref or getByRole locator",
     positional: [{ name: "ref", required: true }],
-    flags: [],
-    run: async (ctx, a) => cmdUncheck(ctx, await refOf(ctx, a.positional[0] ?? "")),
+    flags: [DIFF],
+    run: async (ctx, a) => cmdUncheck(ctx, await refOf(ctx, a.positional[0] ?? ""), a.flags.diff === true),
   },
   {
     name: "resize",

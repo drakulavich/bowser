@@ -2,7 +2,7 @@
 
 **Issue:** #379.
 Consult: none: the user chose the flag; the measurement below settles the rest.
-**Status:** draft for review.
+**Status:** accepted 2027-01-02.
 
 ## Problem
 
@@ -103,6 +103,7 @@ On by default would cost each of ten fields in a form 37 to 102 ms, and change e
 | two equal lines without a ref, one removed | that line once, `- ` |
 | 300 new lines | 200 and `… and 100 more lines: run 'bowser snapshot'` |
 | `fill` a password field | the value is nowhere in the reply, in text and `--json` |
+| a click that changes the button's own name | a new name is a new ref: the old line, `- `, without a ref, and the new one |
 | a click that removes a button | its line, `- `, without the ref; the acknowledgement names it as today |
 | `fill e4 --stdin --diff` | a usage error, exit 1, nothing typed |
 | a click that fails (covered, disabled, gone) | today's error |
@@ -116,8 +117,8 @@ On by default would cost each of ten fields in a form 37 to 102 ms, and change e
 
 ## Definition of Done
 
-- [ ] `bun test tests/commands.test.ts -t "#379"` passes: each row of the reply table in text and `--json`, and the `--stdin` refusal. Today: 0 tests match.
-- [ ] `BOWSER_E2E=1 bun test tests/e2e-action-diff.test.ts` passes, one test per page example, the password one among them. Today: no such file.
-- [ ] `bowser click <ref> --diff` on GitHub's "Code" button prints the menu in under 3,000 characters. Today: `unknown flag: --diff`.
-- [ ] README, `docs/commands.md`, `SKILL.md` and its `references/commands.md` name the flag, and the skill says to use it in place of a snapshot after the action.
-- [ ] `bun run check` passes.
+- [x] `bun test tests/commands.test.ts -t "#379"` passes: each row of the reply table in text and `--json`, and the `--stdin` refusal. Today: 0 tests match.
+- [x] `BOWSER_E2E=1 bun test tests/e2e-action-diff.test.ts` passes, one test per page example, the password one among them. Today: no such file.
+- [x] `bowser click <ref> --diff` on GitHub's "Code" button prints the menu in under 3,000 characters. Today: `unknown flag: --diff`.
+- [x] README, `docs/commands.md`, `SKILL.md` and its `references/commands.md` name the flag, and the skill says to use it in place of a snapshot after the action.
+- [x] `bun run check` passes.

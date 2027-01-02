@@ -202,7 +202,7 @@ const USER_ERRORS: Case[] = [
   { argv: ["sessionstorage-set", ""], stderr: "usage: bowser sessionstorage-set <key> <value>" },
   { argv: ["sessionstorage-delete", ""], stderr: "usage: bowser sessionstorage-delete <key>" },
   // #60: a missing required positional, refused by run() from the registry.
-  { argv: ["select", "e3"], stderr: "usage: bowser select <ref> <value>" },
+  { argv: ["select", "e3"], stderr: "usage: bowser select <ref> <value> [--diff]" },
   { argv: ["localstorage-set", "k"], stderr: "usage: bowser localstorage-set <key> <value>" },
 ];
 

@@ -7,6 +7,9 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **`click --diff` says what the click changed on the page.** After an action an agent took the whole snapshot again,
+  160,000 characters on GitHub for a menu of 1,600. `click`, `fill`, `press`, `select`, `check` and `uncheck` now print
+  the lines that are gone and the new ones, with refs for the next command. Without the flag nothing changes. (#379)
 - **`screenshot --full-page` captures the page from top to bottom.** A tall page took a `resize`, which stretches every
   `100vh` block and leaves lazy images out. The page is now scrolled at its own viewport and the captures joined; the
   reply, and `--json`, say what the image lacks: an element that scrolls on its own, a page that grew or is wider. (#373)
