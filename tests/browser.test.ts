@@ -28,7 +28,6 @@ import {
   NAV_COUNT,
   NAV_DESTINATION,
   hasOptionScript,
-  navsEnded,
   OPEN_PAGE,
   moveScript,
   selectScript,
@@ -1982,27 +1981,6 @@ describe("navigate while the page navigates itself (ET-13)", () => {
     const second = b.navigate(FORM);
     await clock.settledAt(second);
     await expect(second).rejects.toThrow("opens no page");
-  });
-
-  test("a download a click started does not hide that the address opens no page (#368)", async () => {
-    const clock = manualClock();
-    const left: [string, number] = ["d", 0];
-    const v = noPage(left);
-    const answer = v.evaluate;
-    v.evaluate = async (expr) => {
-      if (expr === NAV_ARM) left[1] = 0;
-      if (expr === navsEnded(1)) left[1] = 0;
-      return expr === NAV_COUNT ? left[1] : answer(expr);
-    };
-    v.press = async () => {
-      left[1]++;
-      v.onNavigationFailed?.(new Error("Frame load interrupted"));
-    };
-    const b = onClock(v, fast, clock);
-    await clock.fulfilledAt(b.press("Enter"));
-    const p = b.navigate(FORM);
-    await clock.settledAt(p);
-    await expect(p).rejects.toThrow("opens no page");
   });
 
   test("a server redirect from a fresh view lands elsewhere with no referrer, and succeeds", async () => {

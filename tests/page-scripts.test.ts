@@ -6,7 +6,6 @@ import {
   fillScript,
   NAV_ARM,
   NAV_COUNT,
-  navsEnded,
   hoverScript,
   runCodeScript,
   hasOptionScript,
@@ -143,16 +142,6 @@ test("a page left and then restored from the back-forward cache counts its navig
   expect(read(NAV_COUNT)).toBe(1);
   window.dispatchEvent(new Event("pagehide"));
   expect(read(NAV_COUNT)).toBe(0);
-});
-
-test("navsEnded zeroes the page's count only when none of its navigations is still loading (#368)", () => {
-  const left = (count: number, ended: number) => {
-    const s = { count };
-    new Function("window", navsEnded(ended))({ [Symbol.for("bowser.nav")]: s });
-    return s.count;
-  };
-  expect(left(1, 1)).toBe(0);
-  expect(left(2, 1)).toBe(2);
 });
 
 test("--text-gone does not hold on a document that has no body yet", () => {

@@ -28,7 +28,6 @@ import {
   keyWatchScript,
   moveScript,
   MOVED_PAGE,
-  navsEnded,
   ON_LANDING,
   OPEN_PAGE,
   readable,
@@ -701,8 +700,6 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         const ended = arrived !== arrivedBefore || (landed !== landedBefore && !cancelled(failure));
         if (kind !== "navigates") await awaitNavigation(before, wasLoading);
         else if (!ended) await unseenLandingOrCap(origin, (load) => follow(Infinity, load));
-        // A download ends without a landing; left in the count, it would read as still loading in opensNoPage.
-        if (arrived === arrivedBefore && landed !== landedBefore) evaluate(navsEnded(landed - armedAt)).catch(() => {});
         if (kind !== "acts" && arrived === arrivedBefore && landed !== landedBefore && failure && !cancelled(failure)) throw failure;
         return result;
       } finally {
