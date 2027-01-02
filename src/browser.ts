@@ -31,13 +31,15 @@ import {
   navsEnded,
   ON_LANDING,
   OPEN_PAGE,
+  PARSE_STARTED,
   readable,
   hasOptionScript,
   selectScript,
   setCheckedScript,
 } from "./page-scripts.ts";
 import { REAL_CLOCK, type Clock } from "./serialize.ts";
-import { GONE, isGone, type Gone, type KeyModifier } from "./daemon/protocol.ts";
+import { createConsoleLog, type ConsoleLog } from "./console-log.ts";
+import { GONE, isGone, type ConsoleRead, type Gone, type KeyModifier } from "./daemon/protocol.ts";
 
 export interface BrowserOptions {
   /** Persistent profile directory (`open --persistent`); ephemeral without. */
@@ -127,6 +129,8 @@ export interface Browser {
   setChecked(selector: string, checked: boolean, doc?: string, timeoutMs?: number): Promise<boolean | Gone>;
   screenshot(): Promise<string>; // base64-encoded PNG of the viewport
   resize(width: number, height: number): Promise<void>;
+  /** What the page wrote to its console since it began to load. */
+  consoleMessages(): Promise<ConsoleRead>;
   back(): Promise<void>;
   forward(): Promise<void>;
   reload(): Promise<void>;
@@ -166,11 +170,13 @@ export interface Browser {
  *  spawn a daemon there first (connectOrSpawn). */
 export async function openBrowser(opts: BrowserOptions = {}): Promise<Browser> {
   let view: Bun.WebView;
+  const log = createConsoleLog();
   try {
     view = new Bun.WebView({
       backend: "webkit",
       width: 1280,
       height: 800,
+      console: log.add,
       ...(opts.profile ? { dataStore: { directory: opts.profile } } : {}),
     });
   } catch (err) {
@@ -184,7 +190,7 @@ export async function openBrowser(opts: BrowserOptions = {}): Promise<Browser> {
   // JSON.stringify: WebKit returns values through it (see readable()).
   const rawEvaluate = view.evaluate.bind(view);
   view.evaluate = (expr: string) => rawEvaluate(readable(expr));
-  return wrapView(view, NAV_TIMING, opts.profile, STORAGE_COMMIT_WAIT_MS, { open: openKicker });
+  return wrapView(view, NAV_TIMING, opts.profile, STORAGE_COMMIT_WAIT_MS, { open: openKicker }, REAL_CLOCK, log);
 }
 
 // ---------------------------------------------------------------------------
@@ -402,7 +408,14 @@ function menuCommand(key: string, modifiers: KeyModifier[]): "selectAll" | "undo
  *  onNavigated waits for the response (measured, Bun 1.4.2: a link to a
  *  page served after 3 s showed nothing for 3 s; the navigate event fired
  *  6 ms after click() resolved). */
-function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => void, evaluate: (expr: string) => Promise<unknown>, clock: Clock) {
+function navigationWatch(
+  view: ViewLike,
+  timing: NavTiming,
+  onNavigation: () => void,
+  evaluate: (expr: string) => Promise<unknown>,
+  clock: Clock,
+  log: ConsoleLog,
+) {
   // One watch per view: this takes over the view's navigation callbacks, so
   // wrapView must be called once per view (openBrowser does).
   // A failed navigation ends the wait but does not fail the action (reload's
@@ -418,6 +431,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
   view.onNavigated = () => {
     landed++;
     arrived++;
+    log.landed();
     evaluate(ON_LANDING).catch(() => {});
     onNavigation();
   };
@@ -885,6 +899,7 @@ export function wrapView(
   commitWaitMs = STORAGE_COMMIT_WAIT_MS,
   stalls?: StallKick,
   clock: Clock = REAL_CLOCK,
+  log: ConsoleLog = createConsoleLog(),
 ): Browser {
   let navigated: () => void = () => {};
   const stall = stallGuard(stalls, clock);
@@ -902,7 +917,7 @@ export function wrapView(
     inflight = run.catch(() => {});
     return run;
   };
-  const nav = navigationWatch(view, timing, () => navigated(), evaluate, clock);
+  const nav = navigationWatch(view, timing, () => navigated(), evaluate, clock, log);
   const otherDoc = async (doc: string | undefined) => doc != null && (await evaluate(docMatches(doc))) !== true;
   /** Inside act: poll until the target is actionable (see clickStep), in the waiting phase. Without `doc` the first sample's token is the expected one.
    *  With `guarded`, the wait also ends on the guard armed at that point; a refused guard goes on polling, and the next sample names a navigation. */
@@ -1074,6 +1089,7 @@ export function wrapView(
       return Buffer.from(bytes).toString("base64");
     },
     resize: (width, height) => guard(view.resize(width, height)),
+    consoleMessages: async () => log.read((await evaluate(PARSE_STARTED)) as number),
     back: () => guard(nav.act(() => view.goBack(), "history")),
     forward: () => guard(nav.act(() => view.goForward(), "history")),
     // Native reload() resolves before the reload commits, and nothing shows

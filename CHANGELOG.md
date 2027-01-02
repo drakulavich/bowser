@@ -5,6 +5,12 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **`console [min-level]` prints what the page wrote to its console since the last navigation.** A failed save that
+  only logs an error looked, from a snapshot, like a button that did nothing. Uncaught exceptions and failed
+  requests are not among the messages: WebKit does not report them to bowser. (#381)
+
 ### Fixed
 
 - **`goto` and `open` of a download, a directory or an empty answer (204) fail at once.** WebKit opens no page

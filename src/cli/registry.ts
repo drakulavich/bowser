@@ -4,6 +4,7 @@
 // others. SCHEMAS is derived here; the parser still owns argv parsing.
 
 import type { Command } from "../commands/context.ts";
+import { COMMANDS as CONSOLE } from "../commands/console.ts";
 import { COMMANDS as DIALOG } from "../commands/dialog.ts";
 import { COMMANDS as INTERACTION } from "../commands/interaction.ts";
 import { COMMANDS as NAVIGATION } from "../commands/navigation.ts";
@@ -31,6 +32,7 @@ const MCP_COMMAND: Command = {
 export const COMMANDS: readonly Command[] = [
   ...NAVIGATION,
   ...SNAPSHOT,
+  ...CONSOLE,
   ...INTERACTION,
   ...DIALOG,
   ...WEB_STORAGE,

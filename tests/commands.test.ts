@@ -9,6 +9,7 @@ import { isAbsolute, join } from "node:path";
 
 import { COMMANDS, findCommand } from "../src/cli/registry.ts";
 import { reportFailure, run } from "../src/cli.ts";
+import { cmdConsole } from "../src/commands/console.ts";
 import { cmdDialog } from "../src/commands/dialog.ts";
 import { readStdin, reply, syncState, type CommandContext } from "../src/commands/context.ts";
 import { pidPath, type ConnectOptions } from "../src/daemon/client.ts";
@@ -2022,6 +2023,53 @@ describe("screenshot fonts", () => {
   test("a screenshot after fonts loaded has no note", async () => {
     expect(await shoot(fakeClient())).toBe(`wrote ${abs()} (1×1)`);
     expect(JSON.parse(await shoot(fakeClient(), true))).toEqual({ ok: true, filename: abs(), width: 1, height: 1 });
+  });
+});
+
+describe("console (#381)", () => {
+  const messages = [
+    { type: "log", text: "one" },
+    { type: "trace", text: "two" },
+    { type: "warning", text: "three" },
+    { type: "error", text: "four" },
+  ];
+  const connect = (dropped?: true) => async () => fakeClient({ console: () => ({ messages, ...(dropped && { dropped }) }) });
+
+  test.each([
+    ["error", ["[ERROR] four"]],
+    ["warning", ["[WARNING] three", "[ERROR] four"]],
+    [undefined, ["[LOG] one", "[WARNING] three", "[ERROR] four"]],
+  ])("min-level %p prints that level and the more severe", async (level, lines) => {
+    expect((await cmdConsole({ ...ctx(), connect: connect() }, level)).split("\n")).toEqual([
+      "Total messages: 4 (Errors: 1, Warnings: 1)",
+      `Returning ${lines.length} messages for level "${level ?? "info"}"`,
+      "",
+      ...lines,
+    ]);
+  });
+
+  test("debug prints them all, and says when older ones were dropped", async () => {
+    expect(await cmdConsole({ ...ctx(), connect: connect(true) }, "debug")).toBe(
+      "Total messages: 4 (Errors: 1, Warnings: 1)\nEarlier messages were dropped\n\n[LOG] one\n[TRACE] two\n[WARNING] three\n[ERROR] four",
+    );
+  });
+
+  test("--json gives the counts and the messages of the level", async () => {
+    expect(JSON.parse(await cmdConsole({ ...ctx(), json: true, connect: connect(true) }, "error"))).toEqual({
+      total: 4,
+      errors: 1,
+      warnings: 1,
+      messages: [{ type: "error", text: "four" }],
+      dropped: true,
+    });
+  });
+
+  test("an unknown level is refused before the daemon is asked", async () => {
+    const c = fakeClient();
+    await expect(cmdConsole({ ...ctx(), connect: async () => c }, "warn")).rejects.toThrow(
+      "usage: bowser console [min-level]: error, warning, info, debug (got 'warn')",
+    );
+    expect(c.calls).toEqual([]);
   });
 });
 

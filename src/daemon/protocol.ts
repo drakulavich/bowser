@@ -48,6 +48,18 @@ export type Gone = { gone: true };
 export const GONE: Gone = { gone: true };
 export const isGone = (x: unknown): x is Gone => (x as Gone | null | undefined)?.gone === true;
 
+/** One console call of the page: its method (`warn` as `warning`) and its arguments as one line of text. */
+export interface ConsoleMessage {
+  type: string;
+  text: string;
+}
+
+export interface ConsoleRead {
+  messages: ConsoleMessage[];
+  /** Older messages of the same page were dropped to bound the daemon's memory. */
+  dropped?: true;
+}
+
 interface DaemonOps {
   /** Answers the daemon's bowser version (package.json). Every daemon
    *  through 0.7 answered "pong"; the client refuses both kinds (F2). */
@@ -76,6 +88,7 @@ interface DaemonOps {
     result: { path: string; fontsLoading?: true } | { dpr: number };
   };
   resize: { args: [width: number, height: number]; result: void };
+  console: { args: []; result: ConsoleRead };
   back: { args: []; result: void };
   forward: { args: []; result: void };
   reload: { args: []; result: void };

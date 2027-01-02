@@ -381,6 +381,7 @@ const handlers: Handlers = {
     return fontsLoading ? { path, fontsLoading } : { path };
   },
   resize: (browser, width, height) => browser.resize(width, height),
+  console: (browser) => browser.consoleMessages(),
   back: (browser) => browser.back(),
   forward: (browser) => browser.forward(),
   reload: (browser) => browser.reload(),
