@@ -1830,10 +1830,10 @@ describe("navigate while the page navigates itself (ET-13)", () => {
   });
 
   /** As on WebKit (Bun 1.5.0): a 204, a download or a directory ends with this failure, and nothing lands after it. */
-  const noPage = (left: unknown, origin = "d") => {
+  const noPage = (left: unknown, origin = "d", failure = "Frame load interrupted") => {
     const v = bouncing(async (v) => {
-      v.onNavigationFailed?.(new Error("Frame load interrupted"));
-      throw new Error("Frame load interrupted");
+      v.onNavigationFailed?.(new Error(failure));
+      throw new Error(failure);
     });
     const answer = v.evaluate;
     v.evaluate = async (expr) => (expr === DOC_ID ? origin : expr === MOVED_PAGE ? left : answer(expr));
@@ -1881,6 +1881,13 @@ describe("navigate while the page navigates itself (ET-13)", () => {
     const v = noPage(["d", 0]);
     clock.setTimeout(() => v.land(BOUNCED), 5);
     expect((await outcome(v, clock)).error).toBe(LEFT);
+  });
+
+  test("a -999 on a page that counts no navigation waits for the landing that replaced it (#368)", async () => {
+    const clock = manualClock();
+    const v = noPage(["d", 0], "d", CANCELLED);
+    clock.setTimeout(() => v.land(BOUNCED), 50);
+    expect(await outcome(v, clock)).toEqual({ at: 50, error: LEFT });
   });
 
   test("only what ended since the page landed, without an earlier goto that opened no page, is set against its count (#368)", async () => {
