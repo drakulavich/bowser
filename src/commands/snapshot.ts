@@ -2,11 +2,22 @@
 
 import { resolve } from "node:path";
 import { str } from "../cli/parser.ts";
-import { markdownScript, READ_VIEWPORT, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
+import { markdownScript, READ_VIEWPORT } from "../page-scripts.ts";
 import { screenshotFormat, type DaemonConnection } from "../daemon/protocol.ts";
-import { renderPage, renderTree, type SnapshotResult } from "../snapshot.ts";
-import { loadState, saveState } from "../state.ts";
-import { dialogsJson, liveSelector, loadRef, modalState, reply, replyPage, withClient, withPageClient, type CommandContext, type Command } from "./context.ts";
+import { renderPage, renderTree } from "../snapshot.ts";
+import {
+  dialogsJson,
+  liveSelector,
+  loadRef,
+  modalState,
+  reply,
+  replyPage,
+  takeSnapshot,
+  withClient,
+  withPageClient,
+  type CommandContext,
+  type Command,
+} from "./context.ts";
 import { assertNavigated, normalizeUrl } from "./navigation.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { UserError } from "../errors.ts";
@@ -23,16 +34,7 @@ export async function cmdSnapshot(ctx: CommandContext, opts: { filename?: string
   }
   const depth = Number(opts.depth ?? 0);
   return withPageClient(ctx, async (c) => {
-    const snap = (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
-    await saveState({
-      ...(await loadState(ctx.session)),
-      name: ctx.session,
-      url: snap.url,
-      title: snap.title,
-      refs: snap.refs,
-      doc: snap.doc,
-      updatedAt: Date.now(),
-    });
+    const snap = await takeSnapshot(ctx.session, c);
     // Dialogs the daemon answered since the last command that printed them
     // (a page timer's, say). Nothing is blocked, so the tree renders too.
     const withDialogs = dialogsJson(c);

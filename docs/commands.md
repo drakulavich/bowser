@@ -18,6 +18,18 @@ With a URL (`https://example.com`, `example.com/docs`, `localhost:3000`: anythin
 
 The page as Markdown, for reading. When the page offers its own Markdown (a claude.ai artifact's source, or `<link rel="alternate" type="text/markdown">`), that text, unless an alternate's links start with `/`, `./` or `../`, which gives the conversion below instead; otherwise `<main>` (or the body without one) converted: headings, paragraphs, lists, tables, links, code, emphasis, image `alt`, a checkbox in a list item as `[x] ` or `[ ] `, with hidden content and other form controls left out. On a YouTube video with captions (`/watch?v=`, `/shorts/`, `youtu.be`), the transcript instead: the title, `https://youtu.be/<id> · <language>`, then one paragraph per 30 seconds starting `[m:ss]`; it opens the description and the transcript panel to read it, and exits 2 with `markdown: the transcript of <url> did not load within <n>ms` when the panel gives nothing in time. With a ref, only that element is converted, without scrolling the page. `--link-text` prints each converted link as its text alone, without the URL, which halves a link-heavy page; images keep their URLs, and the page's own Markdown and a transcript are printed unchanged. `--json` gives `{"markdown":"…","source":"page"|"converted"|"transcript","url":"…","title":"…"}`; an empty result prints `markdown: the page has no text ("<title>", <url>)`; `--filename` writes the Markdown to `f` and answers with its absolute path, after the no-text line when the page has none; its `--json` adds `url` and `title`
 
+## A getByRole locator in place of a ref
+
+For example, `bowser click "getByRole('button', { name: 'Save' })"`.
+
+`click`, `fill`, `hover`, `check`, `uncheck` and `select` take `playwright-cli`'s role locator where they take a ref, with no snapshot before it. The element is found by the role and name a snapshot prints, and the reply names its ref. As in Playwright, `name` matches a part of the name in any case, and `exact: true` the whole name as written; without `name` the role alone counts. Nothing is waited for: an element that is not there yet is no match, so `wait-for` its text first.
+
+- No match fails with `no button named "Save" on the page; run 'bowser snapshot' to see what is there`, exit 1.
+- Several matches fail with exit 1, nothing is done, and the error lists up to 20 of them with their refs.
+- Other options (`level`, `checked`, …), a regular expression as the name, `.first()`, `getByText` and CSS selectors are refused.
+
+The command takes a snapshot of its own, so it replaces the session's saved refs as `snapshot` does; refs of the same page stay valid.
+
 ## fill
 
 `fill <ref> <text>` / `fill <ref> --stdin`

@@ -20,6 +20,7 @@ import {
   type Command,
 } from "./context.ts";
 import { UserError } from "../errors.ts";
+import { refOf } from "./locator.ts";
 
 // Snapshots give refs to non-interactive nodes too (listitems, paragraphs), so
 // check/uncheck/select/fill refuse a ref that cannot take the action, from the
@@ -107,6 +108,7 @@ export async function cmdFill(ctx: CommandContext, ref: string, text: string | u
   if (opts.stdin && text !== undefined) throw new UserError(`${FILL_USAGE} (not both)`);
   if (!opts.stdin && text === undefined) throw new UserError(FILL_USAGE);
   const value = opts.stdin ? withoutFinalNewline(await (ctx.readStdin ?? readStdin)()) : text!;
+  ref = await refOf(ctx, ref);
   const { target, doc: saved } = await loadRef(ctx.session, ref);
   requireKind("fill", ref, target);
   const doc = snapshotDoc(ctx, ref, saved);
@@ -255,15 +257,15 @@ export async function cmdResize(ctx: CommandContext, widthArg: string, heightArg
 export const COMMANDS: Command[] = [
   {
     name: "click",
-    summary: "Click the element with the given ref",
+    summary: "Click the element with the given ref or getByRole locator",
     positional: [{ name: "ref", required: true }],
     flags: [],
-    run: (ctx, a) => cmdClick(ctx, a.positional[0] ?? ""),
+    run: async (ctx, a) => cmdClick(ctx, await refOf(ctx, a.positional[0] ?? "")),
   },
   {
     name: "fill",
-    summary: "Fill the element with the given ref with text, or with piped stdin under --stdin",
-    mcpSummary: "Fill the element with the given ref with text",
+    summary: "Fill the element with the given ref or getByRole locator with text, or with piped stdin under --stdin",
+    mcpSummary: "Fill the element with the given ref or getByRole locator with text",
     positional: [
       { name: "ref", required: true },
       { name: "text", required: false, mcpRequired: true },
@@ -271,7 +273,7 @@ export const COMMANDS: Command[] = [
     // Not over MCP: the text is already a JSON string there, and the server's
     // own stdin is the JSON-RPC stream.
     flags: [{ name: "stdin", kind: "boolean", mcp: false }],
-    run: (ctx, a) => cmdFill(ctx, a.positional[0] ?? "", a.positional[1], { stdin: a.flags.stdin === true }),
+    run: async (ctx, a) => cmdFill(ctx, a.positional[0] ?? "", a.positional[1], { stdin: a.flags.stdin === true }),
   },
   {
     name: "type",
@@ -289,34 +291,34 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "hover",
-    summary: "Hover over the element with the given ref",
+    summary: "Hover over the element with the given ref or getByRole locator",
     positional: [{ name: "ref", required: true }],
     flags: [],
-    run: (ctx, a) => cmdHover(ctx, a.positional[0] ?? ""),
+    run: async (ctx, a) => cmdHover(ctx, await refOf(ctx, a.positional[0] ?? "")),
   },
   {
     name: "select",
-    summary: "Select the option with the given value or label in the element with the given ref",
+    summary: "Select the option with the given value or label in the element with the given ref or getByRole locator",
     positional: [
       { name: "ref", required: true },
       { name: "value", required: true },
     ],
     flags: [],
-    run: (ctx, a) => cmdSelect(ctx, a.positional[0] ?? "", a.positional[1] ?? ""),
+    run: async (ctx, a) => cmdSelect(ctx, await refOf(ctx, a.positional[0] ?? ""), a.positional[1] ?? ""),
   },
   {
     name: "check",
-    summary: "Check the checkbox/radio with the given ref",
+    summary: "Check the checkbox/radio with the given ref or getByRole locator",
     positional: [{ name: "ref", required: true }],
     flags: [],
-    run: (ctx, a) => cmdCheck(ctx, a.positional[0] ?? ""),
+    run: async (ctx, a) => cmdCheck(ctx, await refOf(ctx, a.positional[0] ?? "")),
   },
   {
     name: "uncheck",
-    summary: "Uncheck the checkbox with the given ref",
+    summary: "Uncheck the checkbox with the given ref or getByRole locator",
     positional: [{ name: "ref", required: true }],
     flags: [],
-    run: (ctx, a) => cmdUncheck(ctx, a.positional[0] ?? ""),
+    run: async (ctx, a) => cmdUncheck(ctx, await refOf(ctx, a.positional[0] ?? "")),
   },
   {
     name: "resize",
