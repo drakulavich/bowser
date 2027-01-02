@@ -44,7 +44,8 @@ clicked e174 (button "Code")
 ```
 
 1. The command snapshots the page, acts, and snapshots it again, all in its one connection, so no other command lands between. The second
-   snapshot's refs are saved as the session's, as `snapshot` saves them: a printed ref works in the next `click`. The first is saved nowhere: the
+   snapshot's refs are saved as the session's, as `snapshot` saves them: a printed ref works in the next `click`. After a new page or a failed
+   second snapshot nothing is saved: the session keeps its refs and its document, so an old ref is refused on the new page, as today. The first is saved nowhere: the
    action still looks up the ref and the document the session had before the command, so a ref of an earlier page is refused as today.
 2. Both trees are rendered as `snapshot` renders them, and compared as sets of lines, each counted as often as it occurs, without
    `[active]` and `[covered]`. First the lines that are gone, each after `- `, without indentation but with their own dash; then the new ones, after `+ `, with both. An element that is still
@@ -97,7 +98,7 @@ On by default would cost each of ten fields in a form 37 to 102 ms, and change e
 | `check` a todo | its checkbox's new line, nothing else |
 | a click that only moves the focus | `nothing changed yet; …` |
 | a click whose text comes 500 ms later | `nothing changed yet; …`, and `wait-for --text` then finds it |
-| a link to another page | `a new page: …`, no tree |
+| a link to another page | `a new page: …`, no tree; the next `click` on a ref of the old page is refused, also when the new page has one of that name |
 | a link to `#part` of the page | not a new page |
 | two equal lines without a ref, one removed | that line once, `- ` |
 | 300 new lines | 200 and `… and 100 more lines: run 'bowser snapshot'` |
