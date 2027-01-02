@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { run } from "../src/cli.ts";
 import { refOf } from "../src/commands/locator.ts";
 import { UserError } from "../src/errors.ts";
 import type { AriaNode } from "../src/snapshot.ts";
@@ -74,6 +75,7 @@ describe("refOf (#382)", () => {
 
   test.each([
     "getByRole()",
+    "getByRole('')",
     "getByRole('button', { name: /save/i })",
     "getByRole('button', { name: 'Save', level: 1 })",
     "getByRole('button', { name: 'Save' exact: true })",
@@ -86,6 +88,15 @@ describe("refOf (#382)", () => {
 
   test("a session with no page opens no browser", async () => {
     await expect(resolve("getByRole('button')", TREE, "never")).rejects.toThrow("no open page. Run 'bowser open <url>' first.");
+  });
+
+  test.each([
+    [["hi", "--stdin"], "usage: bowser fill <ref> <text> or bowser fill <ref> --stdin (not both)"],
+    [[], "usage: bowser fill <ref> <text> or bowser fill <ref> --stdin"],
+  ])("fill with the arguments %p is refused before the page is looked at", async (rest, message) => {
+    const c = fakeClient();
+    await expect(run(["-s=s", "fill", "getByRole('textbox')", ...rest], { connect: async () => c })).rejects.toThrow(new UserError(message));
+    expect(c.calls).toEqual([]);
   });
 
   test("a ref passes as it is, with no request", async () => {

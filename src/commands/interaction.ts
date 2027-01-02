@@ -108,6 +108,7 @@ export async function cmdFill(ctx: CommandContext, ref: string, text: string | u
   if (opts.stdin && text !== undefined) throw new UserError(`${FILL_USAGE} (not both)`);
   if (!opts.stdin && text === undefined) throw new UserError(FILL_USAGE);
   const value = opts.stdin ? withoutFinalNewline(await (ctx.readStdin ?? readStdin)()) : text!;
+  ref = await refOf(ctx, ref);
   const { target, doc: saved } = await loadRef(ctx.session, ref);
   requireKind("fill", ref, target);
   const doc = snapshotDoc(ctx, ref, saved);
@@ -272,7 +273,7 @@ export const COMMANDS: Command[] = [
     // Not over MCP: the text is already a JSON string there, and the server's
     // own stdin is the JSON-RPC stream.
     flags: [{ name: "stdin", kind: "boolean", mcp: false }],
-    run: async (ctx, a) => cmdFill(ctx, await refOf(ctx, a.positional[0] ?? ""), a.positional[1], { stdin: a.flags.stdin === true }),
+    run: async (ctx, a) => cmdFill(ctx, a.positional[0] ?? "", a.positional[1], { stdin: a.flags.stdin === true }),
   },
   {
     name: "type",
