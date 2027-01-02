@@ -2980,7 +2980,7 @@ describe("markdown names citations with no address (#345)", () => {
   test("a URL read without a session says to open it: a ref would be gone with its browser", async () => {
     for (const citations of [{ count: 2 }, { count: 2, panelLinks: 3 }]) {
       expect(await cmdMarkdown(inSession(page(citations)), "https://c/s/1")).toBe(
-        "Text\n\n2 citations have no address here: run 'bowser open https://c/s/1', then 'bowser markdown'",
+        "Text\n\n2 citations have no address here: open the page with 'bowser open', then run 'bowser markdown'",
       );
       const json = JSON.parse(await cmdMarkdown(inSession(page(citations), { json: true }), "https://c/s/1"));
       expect(json.unresolvedCitations).toEqual({ count: 2 });

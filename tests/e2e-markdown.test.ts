@@ -235,7 +235,7 @@ runOrSkip("e2e: markdown", () => {
     test("a URL read without a session names the page to open", async () => {
       const own: CommandContext = { session: "default", json: false };
       const url = `${base}/citations/page`;
-      expect(await cmdMarkdown(own, url)).toBe(`${TEXT}\n\n2 citations have no address here: run 'bowser open ${url}', then 'bowser markdown'`);
+      expect(await cmdMarkdown(own, url)).toBe(`${TEXT}\n\n2 citations have no address here: open the page with 'bowser open', then run 'bowser markdown'`);
     });
 
     test("no line for a ref's paragraph", async () => {
