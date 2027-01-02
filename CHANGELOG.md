@@ -7,6 +7,9 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **`screenshot --full-page` captures the page from top to bottom.** A tall page took a `resize`, which stretches every
+  `100vh` block and leaves lazy images out. The page is now scrolled at its own viewport and the captures joined; the
+  reply, and `--json`, say what the image lacks: an element that scrolls on its own, a page that grew or is wider. (#373)
 - **`markdown` says when a shared ChatGPT page has citations without an address.** They are buttons there, so the
   report read as if it had no sources. The reply now ends with their number and the ref to click, and after that
   click `markdown` prints the addresses, which it left out before. `--json` has the same in

@@ -16,6 +16,7 @@ import { looksLikeBowser, looksLikeOurDaemon } from "../src/daemon/pidfile.ts";
 import { cmdCheck, cmdClick, cmdFill, cmdHover, cmdPress, cmdResize, cmdSelect, cmdType, cmdUncheck } from "../src/commands/interaction.ts";
 import { closeOne, cmdClose, cmdGoto, cmdHistory, cmdList, cmdOpen, cmdWaitFor, type ProcessOps } from "../src/commands/navigation.ts";
 import { cmdEval, cmdRunCode } from "../src/commands/scripting.ts";
+import type { FullPageShot } from "../src/daemon/protocol.ts";
 import { cmdMarkdown, cmdScreenshot, cmdSnapshot } from "../src/commands/snapshot.ts";
 import {
   cmdLocalStorageClear,
@@ -2894,6 +2895,39 @@ describe("markdown --link-text (#134)", () => {
       expect(scripts).toHaveLength(1);
       expect(scripts[0]).toContain(line);
     }
+  });
+});
+
+describe("screenshot --full-page (#373)", () => {
+  const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const shot = (fullPage: Partial<FullPageShot>) => fakeClient({ screenshot: (path) => ({ path, fullPage: { height: 4240, width: 1280, ...fullPage } }) });
+  const take = (c: ReturnType<typeof fakeClient>, flags: Record<string, string | boolean>, json = false) =>
+    findCommand("screenshot")!.run({ ...ctx({ json }), connect: async () => c }, { positional: [], flags: { filename: join(tmp, "full.png"), ...flags } });
+
+  test("the flag reaches the daemon, with --scale and without", async () => {
+    const c = shot({});
+    expect(await take(c, { "full-page": true })).toBe(`wrote ${join(tmp, "full.png")} (1×1)`);
+    await take(c, { "full-page": true, scale: "1" });
+    await take(c, {});
+    expect(c.calls.filter(([op]) => op === "screenshot").map(([, args]) => args.slice(1))).toEqual([[null, true], [1, true], []]);
+  });
+
+  test.each([
+    [{ stillLoading: true as const }, "fonts or images still loading"],
+    [{ grewTo: 9000 }, "the page grew from 4240 to 9000 px, the image ends at 4240"],
+    [{ scroller: "main" }, "<main> scrolls on its own, only its visible part is in the image"],
+    [{ pageWidth: 2000 }, "the page is 2000 px wide, the image shows the first 1280"],
+  ])("%j is a note in the reply and a field of --json", async (lack, note) => {
+    const file = join(tmp, "full.png");
+    expect(await take(shot(lack), { "full-page": true })).toBe(`wrote ${file} (1×1); ${note}`);
+    expect(JSON.parse(await take(shot(lack), { "full-page": true }, true))).toEqual({ ok: true, filename: file, width: 1, height: 1, ...lack });
+  });
+
+  test("an image past Bun.Image's default limit of pixels is still measured", async () => {
+    const tall = Buffer.from(PNG_1PX);
+    tall.writeUInt32BE(2560, 16);
+    tall.writeUInt32BE(200_000, 20);
+    expect(await take(fakeClient({ screenshot: () => tall.toString("base64") }), { "full-page": true })).toBe(`wrote ${join(tmp, "full.png")} (2560×200000)`);
   });
 });
 

@@ -48,6 +48,18 @@ export type Gone = { gone: true };
 export const GONE: Gone = { gone: true };
 export const isGone = (x: unknown): x is Gone => (x as Gone | null | undefined)?.gone === true;
 
+/** What `screenshot --full-page` captured, in CSS pixels, and what the image may lack (#373). */
+export interface FullPageShot {
+  height: number;
+  /** The page's height after the last capture, when it grew. */
+  grewTo?: number;
+  width: number;
+  /** The page's width, when it is wider than the image. */
+  pageWidth?: number;
+  stillLoading?: true;
+  scroller?: string;
+}
+
 interface DaemonOps {
   /** Answers the daemon's bowser version (package.json). Every daemon
    *  through 0.7 answered "pong"; the client refuses both kinds (F2). */
@@ -72,8 +84,8 @@ interface DaemonOps {
    *  the window's pixel ratio writes nothing and returns `{ dpr }` (#191).
    *  `fontsLoading` says the 5 s wait for web fonts ran out (#194). */
   screenshot: {
-    args: [path: string, scale?: number];
-    result: { path: string; fontsLoading?: true } | { dpr: number };
+    args: [path: string, scale?: number | null, fullPage?: boolean];
+    result: { path: string; fontsLoading?: true; fullPage?: FullPageShot } | { dpr: number };
   };
   resize: { args: [width: number, height: number]; result: void };
   back: { args: []; result: void };

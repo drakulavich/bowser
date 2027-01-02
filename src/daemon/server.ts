@@ -19,6 +19,7 @@ import { createSerializer, REAL_CLOCK, type Clock, type Serializer } from "../se
 import { createGate, type Gate } from "./gate.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { lineReader } from "../socket-lines.ts";
+import { joinPngs, type PngPart } from "../png.ts";
 import { socketWriteAll, flushSocket } from "../socket-write.ts";
 import {
   IS_URGENT,
@@ -28,6 +29,7 @@ import {
   type ArgsOf,
   type DaemonRequest,
   type DaemonResponse,
+  type FullPageShot,
   type DialogReport,
   type DialogState,
   type Op,
@@ -36,7 +38,18 @@ import {
 } from "./protocol.ts";
 import { pidPath, socketPath } from "./client.ts";
 import { claimSession } from "./pidfile.ts";
-import { AWAIT_FONTS, dialogAnswerScript, dialogSyncScript, READ_VIEWPORT, waitForScript, withDialogShim } from "../page-scripts.ts";
+import {
+  AWAIT_FONTS,
+  dialogAnswerScript,
+  dialogSyncScript,
+  FULL_PAGE_END,
+  FULL_PAGE_START,
+  type FullPage,
+  fullPageScrollScript,
+  READ_VIEWPORT,
+  waitForScript,
+  withDialogShim,
+} from "../page-scripts.ts";
 
 /** What the daemon knows that the page cannot be asked for. `url` and `title`
  *  are deliberately NOT here: they are read live from the page on every
@@ -366,25 +379,60 @@ const handlers: Handlers = {
     if (isGone(answer)) return answer;
   },
   uncheck: (browser, selector, doc, timeoutMs) => browser.setChecked(selector, false, doc, timeoutMs),
-  screenshot: async (browser, path, scale) => {
+  screenshot: async (browser, path, scale, fullPage) => {
     // The daemon writes the PNG itself so the ~140 KB base64 never crosses the socket.
-    const fontsLoading = (await browser.evaluate(AWAIT_FONTS)) === true;
+    const fontsLoading = !fullPage && (await browser.evaluate(AWAIT_FONTS)) === true;
     let dpr: number | undefined;
-    if (scale !== undefined) {
+    if (scale != null) {
       dpr = ((await browser.evaluate(READ_VIEWPORT)) as [number, number, number])[2];
       if (scale > dpr) return { dpr };
     }
-    let png: Uint8Array = Buffer.from(await browser.screenshot(), "base64");
+    const whole = fullPage ? await captureFullPage(browser) : undefined;
+    let png: Uint8Array = whole?.png ?? Buffer.from(await browser.screenshot(), "base64");
     if (dpr !== undefined && scale !== dpr) png = await scalePng(png, scale! / dpr);
     if (screenshotFormat(path) === "jpeg") png = await new Bun.Image(png).jpeg().bytes();
     await Bun.write(path, png);
-    return fontsLoading ? { path, fontsLoading } : { path };
+    return { path, ...(fontsLoading && { fontsLoading }), ...(whole && { fullPage: whole.shot }) };
   },
   resize: (browser, width, height) => browser.resize(width, height),
   back: (browser) => browser.back(),
   forward: (browser) => browser.forward(),
   reload: (browser) => browser.reload(),
 };
+
+/** The page from its top to its end, a screen at a time at the session's own viewport (#373). */
+async function captureFullPage(browser: Browser): Promise<{ png: Uint8Array; shot: FullPageShot }> {
+  let page: FullPage;
+  let png: Uint8Array;
+  async function* captures(): AsyncGenerator<PngPart> {
+    for (let y = 0; y < page.height; y += page.viewHeight) {
+      const at = (await browser.evaluate(fullPageScrollScript(y))) as number;
+      const capture = Buffer.from(await browser.screenshot(), "base64");
+      // The last scroll stops short of y: the capture before it has the rows between.
+      yield { png: capture, from: (y - at) / page.viewHeight, to: Math.min(1, (page.height - at) / page.viewHeight) };
+    }
+  }
+  try {
+    page = (await browser.evaluate(FULL_PAGE_START)) as FullPage;
+    png = await joinPngs(captures());
+  } catch (err) {
+    await browser.evaluate(FULL_PAGE_END).catch(() => {});
+    throw err;
+  }
+  const after = (await browser.evaluate(FULL_PAGE_END)) as number;
+  const { height, width, viewWidth, stillLoading, scroller } = page;
+  return {
+    png,
+    shot: {
+      height,
+      ...(after > height && { grewTo: after }),
+      width: viewWidth,
+      ...(width > viewWidth && { pageWidth: width }),
+      ...(stillLoading && { stillLoading }),
+      ...(scroller && { scroller }),
+    },
+  };
+}
 
 /** The PNG resized by `factor`, each side at least 1 pixel. */
 async function scalePng(png: Uint8Array, factor: number): Promise<Uint8Array> {

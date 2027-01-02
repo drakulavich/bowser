@@ -2,7 +2,7 @@
 
 **Issue:** #373.
 Consult: none: the measurement below decides between the options.
-**Status:** draft for review.
+**Status:** accepted 2027-01-02.
 
 ## Problem
 
@@ -53,7 +53,7 @@ The daemon's `screenshot` op takes a `fullPage` argument and does it all, so no 
 
 1. Set every `loading="lazy"` image to `eager` and wait for the page's images, up to the 5 s the web fonts already have,
    in the same wait.
-2. Give `position: sticky` elements `position: relative` with `inset: auto`: each then shows once, at its place in the flow.
+2. Turn off the page's scroll snapping. Give `position: sticky` elements `position: relative` with `inset: auto`: each then shows once, at its place in the flow.
 3. Read the page's height, `document.scrollingElement.scrollHeight`. Scroll to 0, then on by `innerHeight` until the height is reached, always at
    the left edge and at once (`behavior: "instant"`); at each stop wait two animation frames, read `scrollY`, capture.
    Before the second capture, `position: fixed` elements get `opacity: 0`, so each shows once, where the first screen has it.
@@ -99,12 +99,14 @@ Without `--full-page` the font note and `fontsLoading` stay as they are.
 | a page shorter than the viewport, its images loaded | the same image as without the flag |
 | the page already scrolled to its end, its last screen partial | starts at the top; no row twice or missing |
 | `html, body { height: 100% }` and a 3000 px `<main>` | 3000 px |
+| `scroll-snap-type: y mandatory`, which would move each stop | no row twice or missing |
+| a page that hides what sticks out at the right (`overflow-x: hidden`) | no "wide" note |
 | a 2000 px wide table | the left `innerWidth`, and the "wide" note |
 | a page that scrolls and has a tall `overflow: auto` pane | the whole page, and the "scrolls on its own" note |
 | a list that loads more when scrolled | the height at the start, and the "grew" note |
 | an app whose `<main>` scrolls | the viewport, and the "scrolls on its own" note |
 | an image that never answers | written after 5 s, with the "still loading" note |
-| the page after any of these | the same scroll position, `style` and `loading` attributes as before |
+| the page after any of these | the same scroll position, styles and `loading` as before; WebKit may write a `style` attribute anew (`top: 0` as `top: 0px`) |
 
 ## Left as it is
 
@@ -114,12 +116,14 @@ Without `--full-page` the font note and `fontsLoading` stay as they are.
   code block, are cut without a note.
 - A page wider than the viewport is cut at the right, and the note says so: `resize` to its width first.
 - Without the flag, `screenshot` does not wait for images.
+- The command's 30 s limit holds: 100,000 px took 12 s, 200,000 px 24 s. A longer page fails, writes nothing, and is put back.
+- Above 268 million pixels `Bun.Image` refuses `--scale` and `.jpg`; the PNG is written.
 
 ## Definition of Done
 
-- [ ] `BOWSER_E2E=1 bun test tests/e2e-full-page.test.ts` passes, one test per example; the 100vh one and the lazy one look for the last row and the image in the PNG.
+- [x] `BOWSER_E2E=1 bun test tests/e2e-full-page.test.ts` passes, one test per example; the 100vh one and the lazy one look for the last row and the image in the PNG.
       Today: no such file.
-- [ ] `bun test tests/commands.test.ts -t "#373"` passes: the flag reaches the daemon, and each note in text and `--json`. Today: 0 tests match.
-- [ ] `bowser screenshot --full-page` on the three real pages above writes an image as tall as the page. Today: `unknown flag: --full-page`.
-- [ ] README, `docs/commands.md`, `SKILL.md` and `skills/bowser/references/commands.md` name the flag in `screenshot`'s row; `tests/docs-drift.test.ts` still refuses a claim that every screenshot is the full page.
-- [ ] `bun run check` passes.
+- [x] `bun test tests/commands.test.ts -t "#373"` passes: the flag reaches the daemon, and each note in text and `--json`. Today: 0 tests match.
+- [x] `bowser screenshot --full-page` on the three real pages above writes an image as tall as the page. Today: `unknown flag: --full-page`.
+- [x] README, `docs/commands.md`, `SKILL.md` and `skills/bowser/references/commands.md` name the flag in `screenshot`'s row; `tests/docs-drift.test.ts` still refuses a claim that every screenshot is the full page.
+- [x] `bun run check` passes.
