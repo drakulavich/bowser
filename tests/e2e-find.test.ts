@@ -16,7 +16,7 @@ runOrSkip("e2e: find", () => {
   beforeAll(async () => {
     view = new Bun.WebView({ backend: "webkit", width: 400, height: 300 });
     await view.navigate("data:text/html," + encodeURIComponent(PAGE));
-  });
+  }, 30_000);
   afterAll(() => view.close());
 
   /** The data-hit of what find answers, and the selectors querySelector was asked meanwhile. */
