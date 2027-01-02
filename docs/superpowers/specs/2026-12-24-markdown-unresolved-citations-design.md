@@ -1,7 +1,7 @@
 # `markdown` reports citations it could not resolve (#345)
 
 **Issue:** #345.
-**Consult:** none: the open points were facts about ChatGPT's markup, and the measurement below settles them.
+Consult: none: the open points were facts about ChatGPT's markup, and the measurement below settles them.
 **Status:** draft for review. The markup was measured on 2027-01-02.
 
 ## Problem
