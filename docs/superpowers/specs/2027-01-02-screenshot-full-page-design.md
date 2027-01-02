@@ -47,16 +47,21 @@ What C costs on real pages, at 1280×800:
 
 ## Change
 
-`bowser screenshot --full-page` writes one image of the whole page, `innerWidth` wide, with option C. Without the flag nothing changes.
+`bowser screenshot --full-page` writes one image of the page from its top to its end, `innerWidth` wide, with option C. Without the flag nothing changes.
 
 The daemon's `screenshot` op takes a `fullPage` argument and does it all, so no other command lands between two captures:
 
 1. Set every `loading="lazy"` image to `eager` and wait for the page's images, up to the 5 s the web fonts already have,
    in the same wait.
 2. Give `position: sticky` elements `position: relative` with `inset: auto`: each then shows once, at its place in the flow.
-3. Read the page's height. For each screen of it: scroll there at once (`behavior: "instant"`), wait two animation frames, capture.
+3. Read the page's height, `document.scrollingElement.scrollHeight`. Scroll to 0, then on by `innerHeight` until the height is reached, always at
+   the left edge and at once (`behavior: "instant"`); at each stop wait two animation frames, read `scrollY`, capture.
    Before the second capture, `position: fixed` elements get `opacity: 0`, so each shows once, where the first screen has it.
-4. Put back the styles and the scroll position, also when a capture failed.
+4. Put back the styles, each image's `loading` and the scroll position, also when a capture failed. Setting `loading` back to `lazy` keeps the
+   loaded image and sends no request (measured).
+
+The height is not the larger of the document's and the body's: when `<body>` is the element that scrolls, its `scrollHeight` was 3000 and the
+window's 600 (measured), and the first screen would repeat down the image. Such a page gets the "scrolls on its own" note instead.
 
 `visibility: hidden` on fixed and sticky elements was tried first. A child with its own `visibility: visible` stayed in every
 screen (the carets of Wikipedia's sidebar), and a sticky bar halfway down the page was lost. With rules 2 and 3 both are right.
@@ -64,7 +69,7 @@ screen (the carets of Wikipedia's sidebar), and a sticky bar halfway down the pa
 ### Joining
 
 `Bun.Image` cannot join images, and a PNG keeps its rows in order, so the join needs no image library: inflate each capture, undo its row filters, and
-write its rows to one deflate stream. Rows the last screen shares with the one before it are dropped. Only one
+write its rows to one deflate stream. The browser stops the last scroll short of its target, so the rows between `scrollY` and the target are dropped from that capture: the one before it has them. Only one
 capture is held unpacked: 16 MB at 1280×800, against 604 MB for the whole MDN page.
 
 `--scale` and `.jpg` then go over the joined PNG as they do over a viewport today. That unpacks it all: the MDN page took 0.4 s and
@@ -78,7 +83,8 @@ capture is held unpacked: 16 MB at 1280×800, against 604 MB for the whole MDN p
 |---|---|---|
 | fonts or images still loading after 5 s | `; fonts or images still loading` | `"stillLoading":true` |
 | the page is taller after the last capture than at the first | `; the page grew from 4240 to 9000 px, the image ends at 4240` | `"grewTo":9000` |
-| the document does not scroll, and an element at least half the viewport tall does | `; <main> scrolls on its own, only its visible part is in the image` | `"scroller":"main"` |
+| an element at least half the viewport tall scrolls vertically, whether the page does or not; the tallest is named | `; <main> scrolls on its own, only its visible part is in the image` | `"scroller":"main"` |
+| the page is wider than the viewport | `; the page is 2000 px wide, the image shows the first 1280` | `"pageWidth":2000` |
 
 Without `--full-page` the font note and `fontsLoading` stay as they are.
 
@@ -90,18 +96,23 @@ Without `--full-page` the font note and `fontsLoading` stay as they are.
 | a fixed header | once, at the top |
 | a sticky bar 1500 px down | once, 1500 px down |
 | `padding-top: 50vh`, then a footer | the height the session's viewport gives, and the footer |
-| a page shorter than the viewport | the same image as without the flag |
-| a page whose last screen is partial | no row twice |
+| a page shorter than the viewport, its images loaded | the same image as without the flag |
+| the page already scrolled to its end, its last screen partial | starts at the top; no row twice or missing |
+| `html, body { height: 100% }` and a 3000 px `<main>` | 3000 px |
+| a 2000 px wide table | the left `innerWidth`, and the "wide" note |
+| a page that scrolls and has a tall `overflow: auto` pane | the whole page, and the "scrolls on its own" note |
 | a list that loads more when scrolled | the height at the start, and the "grew" note |
 | an app whose `<main>` scrolls | the viewport, and the "scrolls on its own" note |
 | an image that never answers | written after 5 s, with the "still loading" note |
-| the page after any of these | the same scroll position and `style` attributes as before |
+| the page after any of these | the same scroll position, `style` and `loading` attributes as before |
 
 ## Left as it is
 
 - A fixed bar at the bottom shows at the bottom of the first screen, not of the page.
 - The page sees the scrolling: what it does on `scroll` (a header that hides, content that fades in) can show.
-- An element inside the page that scrolls is not captured whole, only named.
+- An element inside the page that scrolls is not captured whole. The tallest is named when it is at least half the viewport tall; smaller ones, such as a
+  code block, are cut without a note.
+- A page wider than the viewport is cut at the right, and the note says so: `resize` to its width first.
 - Without the flag, `screenshot` does not wait for images.
 
 ## Definition of Done
@@ -110,5 +121,5 @@ Without `--full-page` the font note and `fontsLoading` stay as they are.
       Today: no such file.
 - [ ] `bun test tests/commands.test.ts -t "#373"` passes: the flag reaches the daemon, and each note in text and `--json`. Today: 0 tests match.
 - [ ] `bowser screenshot --full-page` on the three real pages above writes an image as tall as the page. Today: `unknown flag: --full-page`.
-- [ ] README, `docs/commands.md` and `SKILL.md` name the flag in `screenshot`'s row; `tests/docs-drift.test.ts` still refuses a claim that every screenshot is the full page.
+- [ ] README, `docs/commands.md`, `SKILL.md` and `skills/bowser/references/commands.md` name the flag in `screenshot`'s row; `tests/docs-drift.test.ts` still refuses a claim that every screenshot is the full page.
 - [ ] `bun run check` passes.
