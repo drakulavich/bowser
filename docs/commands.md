@@ -82,7 +82,7 @@ Returning 1 messages for level "error"
 
 **An empty console does not mean "no errors".** WebKit through `Bun.WebView` (Bun 1.5.0) does not report an uncaught exception, a rejected promise or a failed request. It hands bowser the arguments as JSON, so an `Error` object prints as `{}`, and a function, a symbol or an object that refers to itself as `undefined`. `console.assert`, `table`, `count`, `time` and `group` do not arrive.
 
-The daemon keeps about the last million characters. When messages of this page were dropped, the answer says `Earlier messages were dropped` (`"dropped":true` under `--json`).
+The daemon keeps about the last million characters. When messages of this page were dropped, the answer says `Some messages were dropped` (`"dropped":true` under `--json`).
 
 ## screenshot
 

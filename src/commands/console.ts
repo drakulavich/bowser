@@ -19,7 +19,7 @@ export async function cmdConsole(ctx: CommandContext, minLevel = "info"): Promis
   const count = (level: string) => messages.filter((m) => levelOf(m) === level).length;
   const [total, errors, warnings] = [messages.length, count("error"), count("warning")];
   const lines = [`Total messages: ${total} (Errors: ${errors}, Warnings: ${warnings})`];
-  if (dropped) lines.push("Earlier messages were dropped");
+  if (dropped) lines.push("Some messages were dropped");
   if (shown.length !== total) lines.push(`Returning ${shown.length} messages for level "${minLevel}"`);
   if (shown.length) lines.push("", ...shown.map((m) => `[${m.type.toUpperCase()}] ${m.text}`));
   return reply(ctx, { total, errors, warnings, messages: shown, ...(dropped && { dropped }) }, lines.join("\n"));

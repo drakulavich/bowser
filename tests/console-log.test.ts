@@ -62,9 +62,9 @@ describe("console log (#381)", () => {
     expect(log.read(25)).toEqual({ messages: last.slice(1) });
   });
 
-  test("one message longer than the limit is kept", () => {
+  test("a message longer than the limit is dropped too, and the read says so", () => {
     const { log } = logAt(5);
     log.add("error", "a long message");
-    expect(log.read(0).messages).toEqual([{ type: "error", text: "a long message" }]);
+    expect(log.read(0)).toEqual({ messages: [], dropped: true });
   });
 });

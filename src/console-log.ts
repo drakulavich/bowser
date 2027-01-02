@@ -27,7 +27,7 @@ export function createConsoleLog(maxChars = MAX_CHARS, now: () => number = Date.
       const message = { at: now(), type: type === "warn" ? "warning" : type, text: args.map(textOf).join(" ") };
       kept.push(message);
       chars += size(message);
-      while (chars > maxChars && kept.length > 1) {
+      while (chars > maxChars) {
         const dropped = kept.shift()!;
         chars -= size(dropped);
         droppedAt = dropped.at;

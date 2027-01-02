@@ -2050,7 +2050,7 @@ describe("console (#381)", () => {
 
   test("debug prints them all, and says when older ones were dropped", async () => {
     expect(await cmdConsole({ ...ctx(), connect: connect(true) }, "debug")).toBe(
-      "Total messages: 4 (Errors: 1, Warnings: 1)\nEarlier messages were dropped\n\n[LOG] one\n[TRACE] two\n[WARNING] three\n[ERROR] four",
+      "Total messages: 4 (Errors: 1, Warnings: 1)\nSome messages were dropped\n\n[LOG] one\n[TRACE] two\n[WARNING] three\n[ERROR] four",
     );
   });
 

@@ -56,7 +56,7 @@ export interface ConsoleMessage {
 
 export interface ConsoleRead {
   messages: ConsoleMessage[];
-  /** Older messages of the same page were dropped to bound the daemon's memory. */
+  /** Messages of the same page were dropped to bound the daemon's memory. */
   dropped?: true;
 }
 
