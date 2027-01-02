@@ -32,11 +32,34 @@ For example, `bowser click "getByRole('button', { name: 'Save' })"`.
 
 The command takes a snapshot of its own, so it replaces the session's saved refs as `snapshot` does; refs of the same page stay valid.
 
+## What an action changed: --diff
+
+With `--diff`, which `click`, `fill`, `press`, `select`, `check` and `uncheck` take, bowser takes a snapshot before the action and one after it, and prints the lines that differ: first those that are gone, then the new ones.
+
+```
+$ bowser click e174 --diff
+clicked e174 (button "Code")
+### Changed so far
++   - generic [ref=e2182]:
++     - generic [ref=e2183]:
+…
++               - button "Code" [expanded] [ref=e174] [cursor=pointer]:
+```
+
+- The refs in the reply work in the next command, as after `snapshot`. A gone line has no ref, and an element that stayed has only its new line. Only `[active]` or `[covered]` moving is no change.
+- Nothing is waited for. `nothing changed yet; …` may be followed by a change a moment later: `wait-for` its text.
+- After a navigation the reply is `a new page: <url>; run 'bowser snapshot'`.
+- Past 200 lines the rest is counted, not printed; `--json` has all of them in `"changed":{"removed":[…],"added":[…]}`, and `"newPage":true` after a navigation.
+- When the page cannot be read or the session cannot be saved after the action, the reply is `the changes cannot be listed; run 'bowser snapshot'` and the exit code stays 0 (`"changed":null`, and `click` may leave out `url`): the action is done, do not repeat it.
+- The reply prints what a snapshot prints, so `fill --diff` shows the field's new text unless it is a password field. `fill --stdin --diff` is a usage error for that reason.
+
+Measured on five public pages, 2027-01-02: the lines are about 1% of the snapshot, for 37 to 102 ms more per action.
+
 ## fill
 
 `fill <ref> <text>` / `fill <ref> --stdin`
 
-Focus, clear, type. `--stdin` reads the text from piped input and drops one trailing newline, so a secret never appears in the process arguments: `op read op://vault/site/password | bowser fill e4 --stdin`. The text is never echoed, with or without `--stdin`: `filled e4 (textbox "Password")`, and `--json` answers `{"ok":true,"ref":"e4","element":{"role":"textbox","name":"Password"}}`. `--stdin` is not offered over MCP. A disabled (a disabled `<fieldset>` included) or `readonly` field fails with `ref 'eN' is not an editable element (disabled)` or `(readonly)`, exit 1, value untouched; `playwright-cli` waits out its timeout. A `date`, `time`, `datetime-local`, `month`, `week` or `color` input gets the value set directly, as `playwright-cli` does (`fill e9 2024-01-02`); one it does not keep fails with `ref 'eN' did not accept the value for input[type=<type>]`. On `type=number`, text that is not a number fails with `ref 'eN' needs a number (input[type=number])`. Both exit 1 and leave the value as it was; no error repeats the text. A one-line `<input>` turns a newline in the text into a space (`a\nb` becomes `a b`), as typing into it would; a `<textarea>` keeps the newline; in a contenteditable editor a newline is an Enter press, as with `type`.
+Focus, clear, type. `--stdin` reads the text from piped input and drops one trailing newline, so a secret never appears in the process arguments: `op read op://vault/site/password | bowser fill e4 --stdin`. The text is not echoed, with or without `--stdin`, unless `--diff` is given: `filled e4 (textbox "Password")`, and `--json` answers `{"ok":true,"ref":"e4","element":{"role":"textbox","name":"Password"}}`. `--stdin` is not offered over MCP. A disabled (a disabled `<fieldset>` included) or `readonly` field fails with `ref 'eN' is not an editable element (disabled)` or `(readonly)`, exit 1, value untouched; `playwright-cli` waits out its timeout. A `date`, `time`, `datetime-local`, `month`, `week` or `color` input gets the value set directly, as `playwright-cli` does (`fill e9 2024-01-02`); one it does not keep fails with `ref 'eN' did not accept the value for input[type=<type>]`. On `type=number`, text that is not a number fails with `ref 'eN' needs a number (input[type=number])`. Both exit 1 and leave the value as it was; no error repeats the text. A one-line `<input>` turns a newline in the text into a space (`a\nb` becomes `a b`), as typing into it would; a `<textarea>` keeps the newline; in a contenteditable editor a newline is an Enter press, as with `type`.
 
 ## type
 

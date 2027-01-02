@@ -365,6 +365,12 @@ describe("descriptions drift-guard", () => {
     expect(fill.inputSchema.properties).not.toHaveProperty("stdin");
   });
 
+  test("the six actions offer diff as a boolean, and no other tool does (#379)", () => {
+    const withDiff = buildTools().filter((t) => "diff" in t.inputSchema.properties);
+    expect(withDiff.map((t) => t.name).sort()).toEqual(["check", "click", "fill", "press", "select", "uncheck"]);
+    for (const t of withDiff) expect(t.inputSchema.properties.diff).toMatchObject({ type: "boolean" });
+  });
+
   test("fill requires ref and text over MCP, though the CLI can take --stdin instead of text", () => {
     const fill = buildTools().find((t) => t.name === "fill")!;
     expect(fill.inputSchema.required).toEqual(["ref", "text"]);

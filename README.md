@@ -17,7 +17,7 @@ It drives the WebKit engine macOS already has, through [`Bun.WebView`](https://b
 
 ## Password values stay out of snapshots
 
-A filled `<input type="password">` prints in a snapshot as `textbox "Password" [ref=e3]`, with no value, `state.json` does not store it, and it adds nothing to another element's name. `fill` and `type` never echo the text they entered, in any field. To keep a secret out of the process arguments as well, pipe it in with `fill --stdin`:
+A filled `<input type="password">` prints in a snapshot as `textbox "Password" [ref=e3]`, with no value, `state.json` does not store it, and it adds nothing to another element's name. `fill` and `type` never echo the text they entered, in any field; only `fill --diff` prints the new text of a field that is not a password field, and it is refused with `--stdin`. To keep a secret out of the process arguments as well, pipe it in with `fill --stdin`:
 
 ```bash
 op read op://vault/app/password | bowser fill e4 --stdin   # prints: filled e4 (textbox "Password")
@@ -214,6 +214,8 @@ Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` o
 | `mcp` | Run a Model Context Protocol stdio server exposing every command above as an MCP tool. |
 
 With `--json`, and so over MCP, `click`, `fill`, `hover`, `select`, `check` and `uncheck` name the element the ref pointed to, with the role and name its snapshot gave: `click e724` answers `{"ok":true,"ref":"e724","element":{"role":"button","name":"Add to cart"},"url":"…"}`.
+
+`click`, `fill`, `press`, `select`, `check` and `uncheck` take `--diff`: the reply then lists the lines of the page that the action changed, in place of a snapshot after it. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#what-an-action-changed---diff).
 
 Global flags: `-s=<name>` / `--session=<name>`, `--json`, `-h/--help`, `--version` (prints the version and runs nothing). A session name uses letters, digits, `.`, `_` and `-`, and does not start with `.` or `-`. It is at most 255 characters, or fewer under a very long `HOME`: `<HOME>/.bowser/sessions/<name>/pid.<pid>.tmp` must fit Bun's 1016-character path limit. A longer name is a usage error that gives the limit.
 

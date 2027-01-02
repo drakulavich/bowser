@@ -16,7 +16,7 @@ import { looksLikeBowser, looksLikeOurDaemon } from "../src/daemon/pidfile.ts";
 import { cmdCheck, cmdClick, cmdFill, cmdHover, cmdPress, cmdResize, cmdSelect, cmdType, cmdUncheck } from "../src/commands/interaction.ts";
 import { closeOne, cmdClose, cmdGoto, cmdHistory, cmdList, cmdOpen, cmdWaitFor, type ProcessOps } from "../src/commands/navigation.ts";
 import { cmdEval, cmdRunCode } from "../src/commands/scripting.ts";
-import type { FullPageShot } from "../src/daemon/protocol.ts";
+import type { DialogReport, FullPageShot } from "../src/daemon/protocol.ts";
 import { cmdMarkdown, cmdScreenshot, cmdSnapshot } from "../src/commands/snapshot.ts";
 import {
   cmdLocalStorageClear,
@@ -30,10 +30,11 @@ import {
   cmdSessionStorageList,
   cmdSessionStorageSet,
 } from "../src/commands/web-storage.ts";
-import { ensureSessionDir, maxSessionNameLength, saveState, loadState, sessionDir, sessionsRoot } from "../src/state.ts";
+import type { AriaNode, SnapshotResult } from "../src/snapshot.ts";
+import { ensureSessionDir, maxSessionNameLength, saveState, loadState, sessionDir, sessionsRoot, statePath, type Ref } from "../src/state.ts";
 import { holdSession, killDaemons } from "./helpers/daemons.ts";
 import { longHome } from "./helpers/long-home.ts";
-import { fakeClient } from "./helpers/fake-client.ts";
+import { fakeClient, type FakeClient, type FakeHandlers } from "./helpers/fake-client.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
 import { fillScript, opensColorPicker, READ_VIEWPORT, resolveRefScript, runCodeScript, SNAPSHOT_SCRIPT, storageSetScript } from "../src/page-scripts.ts";
 import { UserError } from "../src/errors.ts";
@@ -2928,6 +2929,289 @@ describe("screenshot --full-page (#373)", () => {
     tall.writeUInt32BE(2560, 16);
     tall.writeUInt32BE(200_000, 20);
     expect(await take(fakeClient({ screenshot: () => tall.toString("base64") }), { "full-page": true })).toBe(`wrote ${join(tmp, "full.png")} (2560×200000)`);
+  });
+});
+
+describe("an action's --diff (#379)", () => {
+  const node = (role: string, name: string, more: Partial<AriaNode> = {}): AriaNode => ({ role, name, children: [], ...more });
+  const save = node("button", "Save", { ref: "e5", cursor: true });
+  const LATER = "nothing changed yet; for text that comes later: bowser wait-for --text <text>";
+  const snap = (tree: SnapshotResult["tree"], more: Partial<SnapshotResult> = {}): SnapshotResult => {
+    const refs = (items: SnapshotResult["tree"]): Ref[] =>
+      items.flatMap((n) => (typeof n === "string" ? [] : [...(n.ref ? [{ id: n.ref, role: n.role, name: n.name, tag: "div" }] : []), ...refs(n.children)]));
+    return { url: "https://x/", title: "X", tree, refs: refs(tree), doc: "d", ...more };
+  };
+  /** A page that answers its snapshots in turn; the session holds the refs e1 to e5 of the document "d". */
+  async function page(snaps: (SnapshotResult | Error)[], handlers: FakeHandlers = {}, dialogs?: DialogReport[]) {
+    const ref = (id: string, role: string, tag: string): Ref => ({ id, role, name: role, tag });
+    const refs = [
+      ref("e1", "textbox", "input"),
+      ref("e2", "combobox", "select"),
+      ref("e3", "checkbox", "input"),
+      { ...ref("e5", "button", "button"), name: "Save" },
+    ];
+    await saveState({ name: session, url: "https://x/", title: "X", refs, doc: "d", updatedAt: 1 });
+    const left = [...snaps];
+    return fakeClient(
+      {
+        resolve: () => "#target",
+        evaluate: (script) => {
+          if (script !== SNAPSHOT_SCRIPT) return { outcome: "set" };
+          const next = left.shift()!;
+          if (next instanceof Error) throw next;
+          return next;
+        },
+        ...handlers,
+      },
+      { dialogs },
+    );
+  }
+  let connects = 0;
+  const act = (c: FakeClient, name: string, positional: string[], flags: Record<string, boolean> = { diff: true }, json = false) =>
+    findCommand(name)!.run({ ...ctx({ json }), connect: async () => (connects++, c) }, { positional, flags });
+  const shots = (c: FakeClient) => c.calls.filter(([, args]) => args[0] === SNAPSHOT_SCRIPT).length;
+  /** The reply to a click on "Save", in text and under --json, each from a page of its own. */
+  const both = async (snaps: (SnapshotResult | Error)[]) => ({
+    text: await act(await page(snaps), "click", ["e5"]),
+    json: JSON.parse(await act(await page(snaps), "click", ["e5"], { diff: true }, true)) as Record<string, unknown>,
+  });
+  const today = { ok: true, ref: "e5", element: { role: "button", name: "Save" }, url: "" };
+
+  const SIX = [
+    ["click", ["e5"], 'clicked e5 (button "Save")'],
+    ["fill", ["e1", "text"], 'filled e1 (textbox "textbox")'],
+    ["press", ["Enter"], "pressed Enter"],
+    ["select", ["e2", "red"], 'selected e2 -> "red"'],
+    ["check", ["e3"], "checked e3"],
+    ["uncheck", ["e3"], "unchecked e3"],
+  ] as [string, string[], string][];
+
+  test.each(SIX)("%s %j prints its change after today's reply, with a snapshot on each side, all in one connection", async (name, positional, reply) => {
+    connects = 0;
+    const c = await page([snap([save]), snap([save, node("alert", "Saved", { ref: "e6" })])]);
+    expect(await act(c, name, positional)).toBe(`${reply}\n### Changed so far\n+ - alert "Saved" [ref=e6]`);
+    expect([shots(c), connects]).toEqual([2, 1]);
+    expect([c.calls[0], c.calls.at(-1)]).toEqual([
+      ["evaluate", [SNAPSHOT_SCRIPT]],
+      ["evaluate", [SNAPSHOT_SCRIPT]],
+    ]);
+  });
+
+  test.each(SIX)("%s %j without the flag gives today's reply and takes no snapshot", async (name, positional, reply) => {
+    const c = await page([]);
+    expect(await act(c, name, positional, {})).toBe(reply);
+    expect(shots(c)).toBe(0);
+  });
+
+  test("gone lines come first, flat and without a ref; an element that stayed has its new line alone", async () => {
+    const before = snap([
+      node("main", "", { children: [save, node("button", "Undo", { ref: "e6", active: true }), node("list", "", { children: ["Twice", "Twice"] })] }),
+    ]);
+    const menu = node("menu", "", { ref: "e7", children: [node("menuitem", "As…", { ref: "e8", active: true, covered: true })] });
+    const after = snap([
+      node("main", "", { children: [{ ...save, expanded: true, children: [menu] }, node("list", "", { children: ["Twice", node("separator", "")] })] }),
+    ]);
+    const { text, json } = await both([before, after]);
+    const added = [
+      '  - button "Save" [expanded] [ref=e5] [cursor=pointer]:',
+      "    - menu [ref=e7]:",
+      '      - menuitem "As…" [active] [covered] [ref=e8]',
+      "    - separator",
+    ];
+    expect(text.split("\n")).toEqual([
+      'clicked e5 (button "Save")',
+      "### Changed so far",
+      '- - button "Undo"',
+      "- - text: Twice",
+      ...added.map((l) => `+ ${l}`),
+    ]);
+    expect(json).toEqual({ ...today, changed: { removed: ['- button "Undo"', "- text: Twice"], added } });
+  });
+
+  test("an element whose name changed has another ref: a gone line and a new one", async () => {
+    const { text, json } = await both([snap([save]), snap([node("button", "Saved", { ref: "e6" })])]);
+    expect(text).toBe('clicked e5 (button "Save")\n### Changed so far\n- - button "Save" [cursor=pointer]\n+ - button "Saved" [ref=e6]');
+    expect(json).toEqual({ ...today, changed: { removed: ['- button "Save" [cursor=pointer]'], added: ['- button "Saved" [ref=e6]'] } });
+  });
+
+  test("equal lines are counted: one that became three is two new ones, three that became one are two gone", async () => {
+    const [one, three] = [snap([save, "A"]), snap([save, "A", "A", "A"])];
+    expect((await both([one, three])).json.changed).toEqual({ removed: [], added: ["- text: A", "- text: A"] });
+    expect((await both([three, one])).json.changed).toEqual({ removed: ["- text: A", "- text: A"], added: [] });
+  });
+
+  test("a list whose items only changed places is not reported", async () => {
+    const items = [node("listitem", "A", { ref: "e6" }), node("listitem", "B", { ref: "e7" }), "C"];
+    expect((await both([snap([save, ...items]), snap([save, ...items.toReversed()])])).text).toBe(`clicked e5 (button "Save")\n${LATER}`);
+  });
+
+  test("a name that looks like an attribute is compared and printed as it is", async () => {
+    const odd = (name: string) => snap([save, node("heading", name)]);
+    const { text } = await both([odd("a [active] [ref=e5]"), odd("a [ref=e5]")]);
+    expect(text).toEndWith('- - heading "a [active] [ref=e5]"\n+ - heading "a [ref=e5]"');
+  });
+
+  test("where only the focus or a cover moved, nothing changed yet", async () => {
+    const { text, json } = await both([
+      snap([save, node("link", "A", { active: true })]),
+      snap([{ ...save, active: true }, node("link", "A", { covered: true })]),
+    ]);
+    expect(text).toBe(`clicked e5 (button "Save")\n${LATER}`);
+    expect(json).toEqual({ ...today, changed: { removed: [], added: [] } });
+  });
+
+  test.each([
+    [199, []],
+    [299, ["… and 100 more lines: run 'bowser snapshot'"]],
+  ])("of a gone line and %p new ones the text prints 200 and --json all", async (n, more) => {
+    const { text, json } = await both([snap([save, "old"]), snap([save, ...Array.from({ length: n }, (_, i) => `line ${i}`)])]);
+    expect(text.split("\n").slice(201)).toEqual(["+ - text: line 198", ...more]);
+    expect(json.changed).toEqual({ removed: ["- text: old"], added: Array.from({ length: n }, (_, i) => `- text: line ${i}`) });
+  });
+
+  test.each(["https://x/next", "https://x/"])(
+    "another document at %s, from https://x/: its address and no tree, and the session keeps its refs and document",
+    async (url) => {
+      const other = snap([node("button", "Save", { ref: "e1" })], { url, doc: "other" });
+      const { text, json } = await both([snap([save]), other]);
+      expect(text).toBe(`clicked e5 (button "Save")\na new page: ${url}; run 'bowser snapshot'`);
+      expect(json).toEqual({ ...today, newPage: true });
+      const saved = (await loadState(session))!;
+      expect([saved.doc, saved.refs.map((r) => r.id)]).toEqual(["d", ["e1", "e2", "e3", "e5"]]);
+    },
+  );
+
+  test.each([false, true])("with diff %p, a click that opens another page saves its address and title beside the old refs", async (diff) => {
+    const other = snap([], { url: "https://x/next", doc: "other" });
+    const c = await page([snap([save]), other], { state: () => ({ url: "https://x/next", title: "Next" }) });
+    const { refs } = (await loadState(session))!;
+    await act(c, "click", ["e5"], { diff });
+    expect(await loadState(session)).toEqual({ name: session, url: "https://x/next", title: "Next", refs, doc: "d", updatedAt: expect.any(Number) });
+  });
+
+  const SECRET = "hunter2-S3cr3t!";
+  const quoting = () => {
+    throw new Error(`page error quoting ${SECRET}`);
+  };
+  const noUrl = { ok: true, ref: "e5", element: { role: "button", name: "Save" } };
+  const filled = { ok: true, ref: "e1", element: { role: "textbox", name: "textbox" } };
+  /** Each step after the action, and what the action's own JSON still has when it fails. */
+  test.each([
+    ["click", ["e5"], "state", noUrl],
+    ["click", ["e5"], "second snapshot", today],
+    ["click", ["e5"], "comparison", today],
+    ["click", ["e5"], "save", noUrl],
+    ["fill", ["e1", SECRET], "second snapshot", filled],
+    ["fill", ["e1", SECRET], "comparison", filled],
+    ["fill", ["e1", SECRET], "save", filled],
+  ] as const)("%s %j, then a %s that fails: the action's reply without the error's text, and the session as it was", async (name, positional, step, fields) => {
+    const second =
+      { "second snapshot": new Error(`page error quoting ${SECRET}`), comparison: { ...snap([]), tree: [null as never] } }[step as string] ?? snap([save]);
+    for (const json of [false, true]) {
+      const c = await page([snap([save]), second], step === "state" ? { state: quoting } : {});
+      const { doc, refs } = (await loadState(session))!;
+      if (step === "save") await chmod(statePath(session), 0o444);
+      try {
+        const answer = await act(c, name, [...positional], { diff: true }, json);
+        if (json) expect(JSON.parse(answer)).toEqual({ ...fields, changed: null });
+        else
+          expect(answer).toBe(
+            `${name === "click" ? 'clicked e5 (button "Save")' : 'filled e1 (textbox "textbox")'}\nthe changes cannot be listed; run 'bowser snapshot'`,
+          );
+      } finally {
+        await chmod(statePath(session), 0o644);
+      }
+      expect(await loadState(session)).toMatchObject({ doc, refs });
+    }
+  });
+
+  test("without the flag a click whose state cannot be read or saved fails with that error", async () => {
+    await expect(act(await page([], { state: quoting }), "click", ["e5"], {})).rejects.toThrow("page error quoting");
+    const c = await page([]);
+    await chmod(statePath(session), 0o444);
+    try {
+      await expect(act(c, "click", ["e5"], {})).rejects.toThrow("EACCES");
+    } finally {
+      await chmod(statePath(session), 0o644);
+    }
+  });
+
+  test("the second snapshot's refs are the session's: a printed one works in the next click", async () => {
+    const after = snap([save, node("link", "New", { ref: "e9" })], { url: "https://x/#new", title: "New" });
+    await act(await page([snap([save]), after]), "click", ["e5"]);
+    expect(await loadState(session)).toEqual({ name: session, url: "https://x/#new", title: "New", refs: after.refs, doc: "d", updatedAt: expect.any(Number) });
+  });
+
+  test("a first snapshot that fails is the error, and nothing is done", async () => {
+    const c = await page([new Error("page crashed")]);
+    await expect(act(c, "click", ["e5"])).rejects.toThrow("page crashed");
+    expect(c.calls.map(([op]) => op)).toEqual(["evaluate"]);
+  });
+
+  test.each([
+    ["ref 'e5' is disabled", { disabled: true }],
+    ["ref 'e5' is from a page that is no longer loaded; take a new snapshot", { gone: true }],
+    [
+      'ref \'e5\' (button "Save") is covered by dialog "Cookies" at its click point; take a new snapshot or close what covers it',
+      { covered: { role: "dialog", name: "Cookies", tag: "div" } },
+    ],
+  ])("an action that fails gives today's error, %s, and takes no second snapshot", async (error, answer) => {
+    const c = await page([snap([save])], { resolve: () => answer });
+    expect(await act(c, "click", ["e5"]).catch((e: unknown) => reportFailure(e))).toEqual({ stderr: `bowser: ${error}`, code: 1 });
+    expect(shots(c)).toBe(1);
+  });
+
+  test.each(SIX.filter(([name]) => name !== "press"))(
+    "%s %j uses the ref and the document the session had, not the first snapshot's",
+    async (name, positional) => {
+      const newer = snap(
+        [
+          node("textbox", "Other", { ref: "e1" }),
+          node("combobox", "Other", { ref: "e2" }),
+          node("checkbox", "Other", { ref: "e3" }),
+          node("link", "Other", { ref: "e5" }),
+        ],
+        { doc: "newer" },
+      );
+      const c = await page([newer, newer]);
+      await act(c, name, positional);
+      const sent = c.calls.filter(([, args]) => args[0] !== SNAPSHOT_SCRIPT);
+      expect(JSON.stringify(sent)).not.toMatch(/newer|Other/);
+      expect(sent.findLast(([op]) => op === name || op === "click")![1].at(-1)).toBe("d");
+    },
+  );
+
+  test("a ref the session does not have is refused, though the first snapshot has it", async () => {
+    const newer = snap([node("link", "Other", { ref: "e9" })]);
+    const missing = await page([newer, newer]);
+    await expect(act(missing, "click", ["e9"])).rejects.toThrow("ref 'e9' not found in last snapshot");
+  });
+
+  test("a dialog's Modal state stays before the heading, and is in --json", async () => {
+    const dialogs: DialogReport[] = [{ type: "alert", message: "hi", state: "accepted" }];
+    const snaps = [snap([save]), snap([save, "Done"])];
+    expect(await act(await page(snaps, {}, dialogs), "click", ["e5"])).toBe(
+      'clicked e5 (button "Save")\n### Modal state\n- ["alert" dialog with message "hi"]: accepted\n### Changed so far\n+ - text: Done',
+    );
+    expect(JSON.parse(await act(await page(snaps, {}, dialogs), "click", ["e5"], { diff: true }, true))).toEqual({
+      ...today,
+      changed: { removed: [], added: ["- text: Done"] },
+      dialogs,
+    });
+  });
+
+  test("fill --stdin --diff is a usage error before the input is read or the page touched", async () => {
+    const c = await page([]);
+    let read = false;
+    const readStdin = async () => {
+      read = true;
+      return "secret";
+    };
+    const err = await findCommand("fill")!
+      .run({ ...ctx(), connect: async () => c, readStdin }, { positional: ["e1"], flags: { stdin: true, diff: true } })
+      .catch((e: unknown) => e);
+    expect(reportFailure(err)).toEqual({ stderr: "bowser: usage: fill --stdin takes no --diff, which would print the text", code: 1 });
+    expect([read, c.calls]).toEqual([false, []]);
   });
 });
 
