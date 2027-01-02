@@ -20,6 +20,15 @@ import { loadState } from "../src/state.ts";
 import { waitFor } from "./helpers/daemons.ts";
 
 const E2E = process.env.BOWSER_E2E === "1";
+/** Ways a page hides a button, `$`. */
+const HIDINGS: Record<string, string> = {
+  display: '<span style="display: none">$</span>',
+  visibility: '<span style="visibility: hidden">$</span>',
+  "aria-hidden": '<span aria-hidden="true">$</span>',
+  details: "<details><summary></summary>$</details>",
+  size: '<style>.s button { all: unset; display: inline-block; width: 0; height: 0; overflow: hidden }</style><span class="s">$</span>',
+};
+
 const runOrSkip = E2E ? describe : describe.skip;
 const runOrSkipNet = E2E && process.env.BOWSER_E2E_NET === "1" ? describe : describe.skip;
 const FIXTURES = join(import.meta.dir, "fixtures");
@@ -154,13 +163,11 @@ runOrSkip("e2e: markdown", () => {
           const cites = /<button[^>]*aria-label[^]*?<\/button>/g;
           if (path === "/citations/none") return html(page.replace(cites, ""));
           if (path === "/citations/no-list") return html(page.replace(">Sources</button>", ">Share</button>"));
-          if (path === "/citations/hidden-list")
-            return html(
-              page.replace(
-                '<button type="button" aria-haspopup="dialog" onclick',
-                '<button style="display: none" type="button" aria-haspopup="dialog" onclick',
-              ),
-            );
+          const hidden = HIDINGS[path.replace(/^\/citations\/(list|one)-/, "")];
+          if (hidden) {
+            const button = path.startsWith("/citations/list-") ? /<button [^>]*>Sources<\/button>/ : /<button[^>]*aria-label[^]*?<\/button>/;
+            return html(page.replace(button, (b) => hidden.replace("$", () => b)));
+          }
           return html(page);
         }
         if (path === "/links.html") return html(LINK_TEXT);
@@ -209,16 +216,22 @@ runOrSkip("e2e: markdown", () => {
       expect(await cmdMarkdown(ctx)).toMatch(offer);
     });
 
-    test.each(["none", "no-list", "hidden-list"])("no line on a page with %s", async (page) => {
-      await cmdOpen(ctx, `${base}/citations/${page}`);
+    test.each(["none", "no-list", ...Object.keys(HIDINGS).map((how) => `list-${how}`)])("no line with %s, in a session and for a URL", async (page) => {
+      const url = `${base}/citations/${page}`;
+      await cmdOpen(ctx, url);
       expect(await cmdMarkdown(ctx)).toBe(TEXT);
+      expect(await cmdMarkdown({ session: "default", json: false }, url)).toBe(TEXT);
     });
 
-    test("a URL read without a session names the page to open, and only where there is a list", async () => {
+    test.each(Object.keys(HIDINGS))("a citation hidden by %s is not counted", async (how) => {
+      await cmdOpen(ctx, `${base}/citations/one-${how}`);
+      expect(await cmdMarkdown(ctx)).toContain("\n\n1 citation has no address here: run ");
+    });
+
+    test("a URL read without a session names the page to open", async () => {
       const own: CommandContext = { session: "default", json: false };
       const url = `${base}/citations/page`;
       expect(await cmdMarkdown(own, url)).toBe(`${TEXT}\n\n2 citations have no address here: run 'bowser open ${url}', then 'bowser markdown'`);
-      expect(await cmdMarkdown(own, `${base}/citations/no-list`)).toBe(TEXT);
     });
 
     test("no line for a ref's paragraph", async () => {

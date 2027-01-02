@@ -1458,9 +1458,12 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
   }`;
 
 // ChatGPT's shared pages (#345): a citation is a button, and the addresses are links in a dialog outside <main> that "Sources" opens.
-const CITATIONS = String.raw`const popups = [...document.querySelectorAll('main button[aria-haspopup="dialog"]')];
-  const count = popups.filter((b) => b.hasAttribute('aria-label')).length;
-  if (!count || !popups.some((b) => b.textContent.trim() === 'Sources')) return { markdown, source: 'converted' };
+// Whether that button is there to click, the snapshot says.
+const CITATIONS = String.raw`const count = [...document.querySelectorAll('main button[aria-haspopup="dialog"][aria-label]')].filter((b) => {
+    const { width, height } = b.getBoundingClientRect();
+    return width > 0 && height > 0 && b.checkVisibility({ visibilityProperty: true }) && !b.closest('[aria-hidden="true"]');
+  }).length;
+  if (!count) return { markdown, source: 'converted' };
   const panel = document.querySelector('#assistant-sources-dialog[open]');
   if (!panel) return { markdown, source: 'converted', citations: { count } };
   return { markdown: markdown + '\n\n' + convert(panel.childNodes), source: 'converted', citations: { count, panelLinks: panel.querySelectorAll('a[href]').length } };`;

@@ -2935,7 +2935,7 @@ describe("markdown names citations with no address (#345)", () => {
   const button = (id: string, name: string) => ({ id, role: "button", name, tag: "button" });
   const page = (
     citations: { count: number; panelLinks?: number },
-    refs = [button("e9", "Sources"), button("e12", "Sources"), button("e13", "Sources of error")],
+    refs = [button("e9", "Sources"), button("e12", "Sources"), button("e13", "Sources of error"), { ...button("e14", "Sources"), role: "heading", tag: "h2" }],
   ) =>
     fakeClient({
       evaluate: (script) =>
@@ -2986,8 +2986,9 @@ describe("markdown names citations with no address (#345)", () => {
     expect(await Bun.file(filename).text()).toBe("Text\n");
   });
 
-  test("no 'Sources' ref in the snapshot, no line", async () => {
-    expect(await cmdMarkdown(inSession(page({ count: 2 }, [button("e13", "Sources of error")])))).toBe("Text");
+  test("no 'Sources' ref in the snapshot, no line, and the session keeps its refs", async () => {
+    expect(await cmdMarkdown(inSession(page({ count: 2 }, [button("e13", "Sources of error")]), { session: "kept" }))).toBe("Text");
+    expect(await loadState("kept")).toBeNull();
   });
 
   test("a URL read without a session says to open it: a ref would be gone with its browser", async () => {

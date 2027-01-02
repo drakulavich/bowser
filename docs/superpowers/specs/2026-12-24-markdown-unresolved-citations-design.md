@@ -59,15 +59,15 @@ Once the panel is open, its links are printed after the page's text, and the lin
 
 ### What counts as a citation
 
-For `markdown` without a ref, `button[aria-haspopup="dialog"][aria-label]` inside `main`, and only when `main` also
-holds a `button[aria-haspopup="dialog"]` whose whole text is "Sources". That button replaces a check of the host: other sites
-label popup buttons too, but without it the line would have nothing to offer. It also lets a local fixture test the rule.
+For `markdown` without a ref, a `button[aria-haspopup="dialog"][aria-label]` inside `main` that is visible. Other sites label popup buttons too, so
+the line also needs a button "Sources" to click, which replaces a check of the host and lets a local fixture test the rule. The snapshot alone decides
+whether there is one, in a session and for `markdown <url>` alike: the page script does not look for it.
 
 ### Where the ref comes from
 
-When there are citations and the panel is closed, `cmdMarkdown` evaluates `SNAPSHOT_SCRIPT` and saves its refs as `snapshot` does,
-then takes the last `button` named exactly "Sources". With no such ref (the button is hidden, or gone by then) there is no line and no field. Refs stay with their elements, so the ones the
-caller already holds keep working. On a page with several answers that is the last answer's list; the others are not offered. The cost is one more evaluation, on these pages only. Nothing new is stored.
+When there are citations and the panel is closed, `cmdMarkdown` evaluates `SNAPSHOT_SCRIPT`
+and takes the last `button` named exactly "Sources". With no such ref (the button is hidden, or gone by then) there is no line and no field, and nothing is saved; else its refs are saved as `snapshot` saves them. Refs stay with their elements, so the ones the
+caller already holds keep working. On a page with several answers that is the last answer's list; the others are not offered. The cost is one more evaluation (20 to 70 ms on a large page), on pages with a labelled popup button in `main`. Nothing new is stored.
 
 ### `markdown <url>`
 
@@ -97,7 +97,8 @@ caller repeats the step. With the panel open no click is offered, since it would
 | 1 citation | `1 citation has no address here: …` |
 | Follow-up suggestions in an `li` and "Sources", no citations | no line |
 | Labelled popup buttons, no "Sources" button | no line |
-| 2 citations, "Sources" is hidden | no line |
+| 2 citations, "Sources" is hidden (`display`, `visibility`, `aria-hidden`, a closed `details`, no size) | no line, for `markdown <url>` too |
+| 2 citations, one of them hidden in such a way | `1 citation has no address here: …` |
 | `markdown <url>`, 2 citations | `2 citations have no address here: run 'bowser open <url>', then 'bowser markdown'` |
 | A closed sign-in `dialog[data-bottom-sheet]` with links | none of its links is printed |
 | 2 citations, the open panel lists 3 links | the 3 links after the page's text, then `2 citations have no address in the text; the open panel's 3 links are at its end. …` |
