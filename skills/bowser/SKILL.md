@@ -13,11 +13,12 @@ A CLI that drives a real headless WebKit browser (macOS only) through shell comm
 1. `bowser open <url>`: start the session and navigate.
 2. `bowser snapshot`: print the page's aria tree with `eN` refs.
 3. `bowser click eN` / `bowser fill eN "text"` / `bowser press Enter`: act on refs.
+   When you already know the role and name, skip the snapshot: `bowser click "getByRole('button', { name: 'Save' })"`. `fill`, `hover`, `check`, `uncheck` and `select` take it too; two matches fail and list their refs.
 4. When the result comes later, wait for it, never `sleep`: `bowser wait-for --text <result>`, or `--text-gone <the loading text>` when you cannot know the result.
 5. Snapshot again whenever the page changes.
 6. `bowser close` when done.
 
-To only read a page, run `bowser markdown <url>`: one command, with no `open` before it and no `close` after. In an open session, `bowser markdown` costs a fraction of a snapshot; `bowser markdown eN` reads one section. On a claude.ai Markdown artifact it prints the artifact's own Markdown, and on a YouTube video with captions its transcript.
+To only read a page, run `bowser markdown <url>`: one command, with no `open` before it and no `close` after. In an open session, `bowser markdown` costs a fraction of a snapshot; `bowser markdown eN` reads one section. On a shared ChatGPT page the citations are buttons: when the reply ends with `N citations have no address here` (`unresolvedCitations` in `--json`), do the click it names and read again. On a claude.ai Markdown artifact it prints the artifact's own Markdown, and on a YouTube video with captions its transcript.
 
 ## Command reference
 
@@ -36,7 +37,7 @@ To only read a page, run `bowser markdown <url>`: one command, with no `open` be
 | `bowser select <ref> <value>` | Choose a `<select>` option by value or label, waiting for it to appear |
 | `bowser check <ref>` / `uncheck <ref>` | Checkbox or radio |
 | `bowser dialog-accept [text]` / `dialog-dismiss` | Answer the next dialog; run it before the action |
-| `bowser screenshot [--filename=f] [--scale=N]` | PNG of the viewport (JPEG for a `.jpg`/`.jpeg` `--filename`); `; fonts still loading` in the reply means the text may be missing or in a fallback font: retry |
+| `bowser screenshot [--filename=f] [--scale=N] [--full-page]` | PNG of the viewport (JPEG for a `.jpg`/`.jpeg` `--filename`), or of the whole page with `--full-page`, whose reply names what the image lacks (`; <main> scrolls on its own, …`); `; fonts still loading` in the reply means the text may be missing or in a fallback font: retry |
 | `bowser resize <width> <height>` | Set the viewport size |
 | `bowser go-back` / `go-forward` / `reload` | Navigation |
 | `bowser eval <expression>` | Evaluate JS in the page and print the result |

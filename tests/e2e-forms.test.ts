@@ -136,11 +136,16 @@ runOrSkip("e2e: forms on WebKit", () => {
       expect(await log()).toBe(JSON.stringify(["input:d", "change:d"]));
     });
 
-    test("time and color are set too", async () => {
+    test("a time is set too", async () => {
       await cmdFill(ctx, await ref("Time"), "13:45");
       expect(await value("t")).toBe("13:45");
+    });
+
+    test("a color is set too", async () => {
       await cmdFill(ctx, await ref("Colour"), "#00ff00");
       expect(await value("c")).toBe("#00ff00");
+      expect(await log()).toBe(JSON.stringify(["input:c", "change:c"]));
+      expect(await cmdEval(ctx, "document.activeElement.id")).toBe("c");
     });
 
     test("a date the input does not keep: exit 1, value kept, text not echoed", async () => {

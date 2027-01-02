@@ -2,11 +2,25 @@
 
 import { resolve } from "node:path";
 import { str } from "../cli/parser.ts";
-import { markdownScript, READ_VIEWPORT, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
-import { screenshotFormat, type DaemonConnection } from "../daemon/protocol.ts";
-import { renderPage, renderTree, type SnapshotResult } from "../snapshot.ts";
-import { loadState, saveState } from "../state.ts";
-import { dialogsJson, liveSelector, loadRef, modalState, reply, replyPage, withClient, withPageClient, type CommandContext, type Command } from "./context.ts";
+import { markdownScript, READ_VIEWPORT } from "../page-scripts.ts";
+import { screenshotFormat, type DaemonConnection, type FullPageShot } from "../daemon/protocol.ts";
+import { renderPage, renderTree } from "../snapshot.ts";
+import {
+  dialogsJson,
+  liveSelector,
+  loadRef,
+  modalState,
+  reply,
+  replyPage,
+  readSnapshot,
+  saveSnapshot,
+  takeSnapshot,
+  withClient,
+  withPageClient,
+  type CommandContext,
+  type Command,
+} from "./context.ts";
+import { find } from "./locator.ts";
 import { assertNavigated, normalizeUrl } from "./navigation.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { UserError } from "../errors.ts";
@@ -23,16 +37,7 @@ export async function cmdSnapshot(ctx: CommandContext, opts: { filename?: string
   }
   const depth = Number(opts.depth ?? 0);
   return withPageClient(ctx, async (c) => {
-    const snap = (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
-    await saveState({
-      ...(await loadState(ctx.session)),
-      name: ctx.session,
-      url: snap.url,
-      title: snap.title,
-      refs: snap.refs,
-      doc: snap.doc,
-      updatedAt: Date.now(),
-    });
+    const snap = await takeSnapshot(ctx.session, c);
     // Dialogs the daemon answered since the last command that printed them
     // (a page timer's, say). Nothing is blocked, so the tree renders too.
     const withDialogs = dialogsJson(c);
@@ -95,7 +100,7 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
       settled = next.markdown !== "" && next.markdown === page.markdown;
       page = next;
     }
-    return replyMarkdown(ctx, c, page, opts);
+    return replyMarkdown(ctx, c, page, opts, undefined, true);
   });
 }
 
@@ -115,6 +120,32 @@ interface MarkdownPage {
   url: string;
   title: string;
   failed?: boolean;
+  /** Citations the page shows as buttons (#345), and the links of the panel that lists their addresses, when it is open. */
+  citations?: { count: number; panelLinks?: number };
+}
+
+/** The line that ends the reply on such a page, and the same in --json. `oneOff` is a page read without a session: its refs are gone with its browser. */
+async function unresolvedCitations(
+  ctx: CommandContext,
+  c: DaemonConnection,
+  { citations }: MarkdownPage,
+  oneOff: boolean,
+): Promise<{ line: string; json: Record<string, unknown> } | undefined> {
+  if (!citations) return undefined;
+  const { count, panelLinks } = citations;
+  const bowser = ctx.session === "default" ? "bowser" : `bowser -s=${ctx.session}`;
+  const none = count === 1 ? "1 citation has no address" : `${count} citations have no address`;
+  const answer = (line: string, rest: Record<string, unknown>) => ({ line: `${none} ${line}`, json: { unresolvedCitations: { count, ...rest } } });
+  if (!oneOff && panelLinks !== undefined) {
+    const links = panelLinks === 1 ? "1 link is" : `${panelLinks} links are`;
+    return answer(`in the text; the open panel's ${links} at its end. '${bowser} press Escape' closes the panel`, { panelLinks });
+  }
+  const snap = await readSnapshot(c);
+  const ref = find(snap.tree, { role: "button", name: "Sources", exact: true }).findLast((n) => n.ref && !n.disabled)?.ref;
+  if (ref === undefined) return undefined;
+  if (oneOff) return answer(`here: open the page with 'bowser open', then run 'bowser markdown'`, {});
+  await saveSnapshot(ctx.session, snap);
+  return answer(`here: run '${bowser} click ${ref}', then '${bowser} markdown' again`, { ref });
 }
 
 async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, ms: number, selector?: string): Promise<MarkdownPage> {
@@ -123,15 +154,29 @@ async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, ms: numb
   return page;
 }
 
-async function replyMarkdown(ctx: CommandContext, c: DaemonConnection, page: MarkdownPage, opts: MarkdownOptions, ref?: string): Promise<string> {
+async function replyMarkdown(
+  ctx: CommandContext,
+  c: DaemonConnection,
+  page: MarkdownPage,
+  opts: MarkdownOptions,
+  ref?: string,
+  oneOff = false,
+): Promise<string> {
   const { markdown, source, url, title } = page;
+  const missing = await unresolvedCitations(ctx, c, page, oneOff);
+  const ending = missing ? `\n${missing.line}` : "";
   const empty = `markdown: ${ref === undefined ? "the page" : `ref '${ref}'`} has no text (${JSON.stringify(title)}, ${url})`;
   if (opts.filename) {
     const abs = resolve(opts.filename);
     await Bun.write(abs, markdown + "\n");
-    return replyPage(ctx, c, { ok: true, filename: abs, source, url, title }, markdown ? `wrote ${abs}` : `${empty}\nwrote ${abs}`);
+    return replyPage(
+      ctx,
+      c,
+      { ok: true, filename: abs, source, url, title, ...missing?.json },
+      (markdown ? `wrote ${abs}` : `${empty}\nwrote ${abs}`) + ending,
+    );
   }
-  return replyPage(ctx, c, { markdown, source, url, title }, markdown || empty);
+  return replyPage(ctx, c, { markdown, source, url, title, ...missing?.json }, (markdown || empty) + (ending && `\n${ending}`));
 }
 
 /** Find a non-colliding path: returns `base` if free, else base-1, base-2, …
@@ -201,13 +246,27 @@ function parseScale(raw: string): number {
   return n;
 }
 
-export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: string; scale?: string } = {}): Promise<string> {
+/** What a full-page image may lack, as the reply's notes and as --json. */
+function lacks(shot: FullPageShot | undefined): { notes: string[]; json: Record<string, unknown> } {
+  if (!shot) return { notes: [], json: {} };
+  const { height, width, ...json } = shot;
+  const { stillLoading, grewTo, scroller, pageWidth } = json;
+  const notes = [
+    stillLoading && "fonts or images still loading",
+    grewTo && `the page grew from ${height} to ${grewTo} px, the image ends at ${height}`,
+    scroller && `<${scroller}> scrolls on its own, only its visible part is in the image`,
+    pageWidth && `the page is ${pageWidth} px wide, the image shows the first ${width}`,
+  ].filter((n) => typeof n === "string");
+  return { notes, json };
+}
+
+export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: string; scale?: string; fullPage?: boolean } = {}): Promise<string> {
   checkFilename(opts.filename);
   const scale = opts.scale === undefined ? undefined : parseScale(opts.scale);
   if (opts.filename !== undefined && screenshotFormat(opts.filename) === undefined) {
     throw new UserError(`screenshot: --filename must end in .png, .jpg or .jpeg, got '${opts.filename}'`);
   }
-  // The viewport only, as playwright-cli without --full-page. The default name auto-increments so repeated screenshots
+  // The default name auto-increments so repeated screenshots
   // don't clobber each other; an explicit --filename writes exactly there.
   const filename = opts.filename ?? (await nextAvailablePath(`screenshot-${ctx.session}.png`, (p) => Bun.file(p).exists()));
   // Resolve against the CLI's cwd and let the daemon write the file. The daemon
@@ -217,20 +276,21 @@ export async function cmdScreenshot(ctx: CommandContext, opts: { filename?: stri
   return withClient(ctx, async (c) => {
     let res;
     try {
-      res = await c.request("screenshot", scale === undefined ? [abs] : [abs, scale]);
+      res = await c.request("screenshot", opts.fullPage ? [abs, scale ?? null, true] : scale === undefined ? [abs] : [abs, scale]);
     } catch (err) {
       throw (await tooLargeToCapture(c)) ?? err;
     }
     if ("dpr" in res) {
       throw new UserError(`screenshot: --scale=${scale} needs a display at pixel ratio ${scale} or more; this one is ${res.dpr}`);
     }
-    const { width, height } = await Bun.file(abs).image().metadata();
+    const { width, height } = await Bun.file(abs).image({ maxPixels: Number.MAX_SAFE_INTEGER }).metadata();
     // The absolute path, for the same reason as snapshot --filename.
     const fontsLoading = res.fontsLoading === true;
+    const { notes, json } = lacks(res.fullPage);
     return reply(
       ctx,
-      { ok: true, filename: abs, width, height, ...(fontsLoading && { fontsLoading }) },
-      `wrote ${abs} (${width}×${height})${fontsLoading ? "; fonts still loading" : ""}`,
+      { ok: true, filename: abs, width, height, ...(fontsLoading && { fontsLoading }), ...json },
+      [`wrote ${abs} (${width}×${height})`, ...(fontsLoading ? ["fonts still loading"] : []), ...notes].join("; "),
     );
   });
 }
@@ -262,12 +322,13 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "screenshot",
-    summary: "Save a PNG or JPEG screenshot of the viewport",
+    summary: "Save a PNG or JPEG screenshot of the viewport, or of the whole page with --full-page",
     positional: [],
     flags: [
       { name: "filename", kind: "string" },
       { name: "scale", kind: "string" },
+      { name: "full-page", kind: "boolean" },
     ],
-    run: (ctx, a) => cmdScreenshot(ctx, { filename: str(a.flags, "filename"), scale: str(a.flags, "scale") }),
+    run: (ctx, a) => cmdScreenshot(ctx, { filename: str(a.flags, "filename"), scale: str(a.flags, "scale"), fullPage: a.flags["full-page"] === true }),
   },
 ];

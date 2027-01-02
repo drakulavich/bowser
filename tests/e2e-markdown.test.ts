@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { CommandContext } from "../src/commands/context.ts";
+import { cmdClick, cmdPress } from "../src/commands/interaction.ts";
 import { cmdClose, cmdGoto, cmdOpen } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
 import { cmdMarkdown, cmdSnapshot } from "../src/commands/snapshot.ts";
@@ -19,6 +20,15 @@ import { loadState } from "../src/state.ts";
 import { waitFor } from "./helpers/daemons.ts";
 
 const E2E = process.env.BOWSER_E2E === "1";
+/** Ways a page hides a button, `$`. */
+const HIDINGS: Record<string, string> = {
+  display: '<span style="display: none">$</span>',
+  visibility: '<span style="visibility: hidden">$</span>',
+  "aria-hidden": '<span aria-hidden="true">$</span>',
+  details: "<details><summary></summary>$</details>",
+  size: '<style>.s button { all: unset; display: inline-block; width: 0; height: 0; overflow: hidden }</style><span class="s">$</span>',
+};
+
 const runOrSkip = E2E ? describe : describe.skip;
 const runOrSkipNet = E2E && process.env.BOWSER_E2E_NET === "1" ? describe : describe.skip;
 const FIXTURES = join(import.meta.dir, "fixtures");
@@ -148,6 +158,19 @@ runOrSkip("e2e: markdown", () => {
           return html(
             "<!doctype html><title>late</title><main></main><script>setTimeout(() => (document.querySelector('main').innerHTML = '<p>Rendered late</p>'), 700)</script>",
           );
+        if (path.startsWith("/citations/")) {
+          const page = await readFile(join(FIXTURES, "chatgpt-citations.html"), "utf8");
+          const cites = /<button[^>]*aria-label[^]*?<\/button>/g;
+          if (path === "/citations/none") return html(page.replace(cites, ""));
+          if (path === "/citations/no-list") return html(page.replace(">Sources</button>", ">Share</button>"));
+          if (path === "/citations/disabled-list") return html(page.replace(/<button ([^>]*>Sources<)/, "<button disabled $1"));
+          const hidden = HIDINGS[path.replace(/^\/citations\/(list|one)-/, "")];
+          if (hidden) {
+            const button = path.startsWith("/citations/list-") ? /<button [^>]*>Sources<\/button>/ : /<button[^>]*aria-label[^]*?<\/button>/;
+            return html(page.replace(button, (b) => hidden.replace("$", () => b)));
+          }
+          return html(page);
+        }
         if (path === "/links.html") return html(LINK_TEXT);
         if (path === "/empty-region.html") return html(EMPTY_REGION);
         if (path === "/page.md") return new Response("# From source\n\nText.\n", { headers: { "content-type": "text/markdown" } });
@@ -164,6 +187,62 @@ runOrSkip("e2e: markdown", () => {
     void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
+  });
+
+  describe("citations that are buttons (#345)", () => {
+    const TEXT = "Spring caches the context.\n\nReuse helps too.";
+    const offer = /\n\n2 citations have no address here: run 'bowser -s=markdown click (e\d+)', then 'bowser -s=markdown markdown' again$/;
+
+    test("the line's click opens the list, and the next read prints every address", async () => {
+      await cmdOpen(ctx, `${base}/citations/page`);
+      const first = await cmdMarkdown(ctx);
+      expect(first.replace(offer, "")).toBe(TEXT);
+      await cmdClick(ctx, offer.exec(first)![1]!);
+      expect(await cmdMarkdown(ctx)).toBe(
+        `${TEXT}\n\n## Sources\n\n- [Auto1 Tech Blog](https://auto1.tech/speedup/?utm_source=chatgpt.com)\n- [docs.spring.io](https://docs.spring.io/caching?utm_source=chatgpt.com)\n- [docs.spring.io](https://docs.spring.io/testing?utm_source=chatgpt.com)\n\n2 citations have no address in the text; the open panel's 3 links are at its end. 'bowser -s=markdown press Escape' closes the panel`,
+      );
+    });
+
+    test("one citation's panel offers no click, and Escape brings the list's ref back", async () => {
+      await cmdOpen(ctx, `${base}/citations/page`);
+      await cmdSnapshot(ctx);
+      const one = (await loadState(ctx.session))!.refs.find((r) => r.name === "Auto1 Tech Blog")!;
+      await cmdClick(ctx, one.id);
+      expect((await cmdMarkdown(ctx)).split("\n").slice(-3)).toEqual([
+        "- [Auto1 Tech Blog](https://auto1.tech/speedup/?utm_source=chatgpt.com)",
+        "",
+        "2 citations have no address in the text; the open panel's 1 link is at its end. 'bowser -s=markdown press Escape' closes the panel",
+      ]);
+      await cmdPress(ctx, "Escape");
+      expect(await cmdMarkdown(ctx)).toMatch(offer);
+    });
+
+    test.each(["none", "no-list", "disabled-list", ...Object.keys(HIDINGS).map((how) => `list-${how}`)])(
+      "no line with %s, in a session and for a URL",
+      async (page) => {
+        const url = `${base}/citations/${page}`;
+        await cmdOpen(ctx, url);
+        expect(await cmdMarkdown(ctx)).toBe(TEXT);
+        expect(await cmdMarkdown({ session: "default", json: false }, url)).toBe(TEXT);
+      },
+    );
+
+    test.each(Object.keys(HIDINGS))("a citation hidden by %s is not counted", async (how) => {
+      await cmdOpen(ctx, `${base}/citations/one-${how}`);
+      expect(await cmdMarkdown(ctx)).toContain("\n\n1 citation has no address here: run ");
+    });
+
+    test("a URL read without a session names the page to open", async () => {
+      const own: CommandContext = { session: "default", json: false };
+      const url = `${base}/citations/page`;
+      expect(await cmdMarkdown(own, url)).toBe(`${TEXT}\n\n2 citations have no address here: open the page with 'bowser open', then run 'bowser markdown'`);
+    });
+
+    test("no line for a ref's paragraph", async () => {
+      await cmdOpen(ctx, `${base}/citations/page`);
+      await cmdSnapshot(ctx);
+      expect(await cmdMarkdown(ctx, await refOfRole("paragraph"))).toBe("Spring caches the context.");
+    });
   });
 
   const refOfRole = async (role: string): Promise<string> => {
