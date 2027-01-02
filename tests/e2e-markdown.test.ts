@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { CommandContext } from "../src/commands/context.ts";
+import { cmdClick, cmdPress } from "../src/commands/interaction.ts";
 import { cmdClose, cmdGoto, cmdOpen } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
 import { cmdMarkdown, cmdSnapshot } from "../src/commands/snapshot.ts";
@@ -148,6 +149,20 @@ runOrSkip("e2e: markdown", () => {
           return html(
             "<!doctype html><title>late</title><main></main><script>setTimeout(() => (document.querySelector('main').innerHTML = '<p>Rendered late</p>'), 700)</script>",
           );
+        if (path.startsWith("/citations/")) {
+          const page = await readFile(join(FIXTURES, "chatgpt-citations.html"), "utf8");
+          const cites = /<button[^>]*aria-label[^]*?<\/button>/g;
+          if (path === "/citations/none") return html(page.replace(cites, ""));
+          if (path === "/citations/no-list") return html(page.replace(">Sources</button>", ">Share</button>"));
+          if (path === "/citations/hidden-list")
+            return html(
+              page.replace(
+                '<button type="button" aria-haspopup="dialog" onclick',
+                '<button style="display: none" type="button" aria-haspopup="dialog" onclick',
+              ),
+            );
+          return html(page);
+        }
         if (path === "/links.html") return html(LINK_TEXT);
         if (path === "/empty-region.html") return html(EMPTY_REGION);
         if (path === "/page.md") return new Response("# From source\n\nText.\n", { headers: { "content-type": "text/markdown" } });
@@ -164,6 +179,53 @@ runOrSkip("e2e: markdown", () => {
     void server?.stop(true);
     if (origHome !== undefined) process.env.HOME = origHome;
     await rm(tmp, { recursive: true, force: true });
+  });
+
+  describe("citations that are buttons (#345)", () => {
+    const TEXT = "Spring caches the context.\n\nReuse helps too.";
+    const offer = /\n\n2 citations have no address here: run 'bowser -s=markdown click (e\d+)', then 'bowser -s=markdown markdown' again$/;
+
+    test("the line's click opens the list, and the next read prints every address", async () => {
+      await cmdOpen(ctx, `${base}/citations/page`);
+      const first = await cmdMarkdown(ctx);
+      expect(first.replace(offer, "")).toBe(TEXT);
+      await cmdClick(ctx, offer.exec(first)![1]!);
+      expect(await cmdMarkdown(ctx)).toBe(
+        `${TEXT}\n\n## Sources\n\n- [Auto1 Tech Blog](https://auto1.tech/speedup/?utm_source=chatgpt.com)\n- [docs.spring.io](https://docs.spring.io/caching?utm_source=chatgpt.com)\n- [docs.spring.io](https://docs.spring.io/testing?utm_source=chatgpt.com)\n\n2 citations have no address in the text; the open panel's 3 links are at its end. 'bowser -s=markdown press Escape' closes the panel`,
+      );
+    });
+
+    test("one citation's panel offers no click, and Escape brings the list's ref back", async () => {
+      await cmdOpen(ctx, `${base}/citations/page`);
+      await cmdSnapshot(ctx);
+      const one = (await loadState(ctx.session))!.refs.find((r) => r.name === "Auto1 Tech Blog")!;
+      await cmdClick(ctx, one.id);
+      expect((await cmdMarkdown(ctx)).split("\n").slice(-3)).toEqual([
+        "- [Auto1 Tech Blog](https://auto1.tech/speedup/?utm_source=chatgpt.com)",
+        "",
+        "2 citations have no address in the text; the open panel's 1 link is at its end. 'bowser -s=markdown press Escape' closes the panel",
+      ]);
+      await cmdPress(ctx, "Escape");
+      expect(await cmdMarkdown(ctx)).toMatch(offer);
+    });
+
+    test.each(["none", "no-list", "hidden-list"])("no line on a page with %s", async (page) => {
+      await cmdOpen(ctx, `${base}/citations/${page}`);
+      expect(await cmdMarkdown(ctx)).toBe(TEXT);
+    });
+
+    test("a URL read without a session names the page to open, and only where there is a list", async () => {
+      const own: CommandContext = { session: "default", json: false };
+      const url = `${base}/citations/page`;
+      expect(await cmdMarkdown(own, url)).toBe(`${TEXT}\n\n2 citations have no address here: run 'bowser open ${url}', then 'bowser markdown'`);
+      expect(await cmdMarkdown(own, `${base}/citations/no-list`)).toBe(TEXT);
+    });
+
+    test("no line for a ref's paragraph", async () => {
+      await cmdOpen(ctx, `${base}/citations/page`);
+      await cmdSnapshot(ctx);
+      expect(await cmdMarkdown(ctx, await refOfRole("paragraph"))).toBe("Spring caches the context.");
+    });
   });
 
   const refOfRole = async (role: string): Promise<string> => {

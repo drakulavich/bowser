@@ -34,7 +34,7 @@ import { holdSession, killDaemons } from "./helpers/daemons.ts";
 import { longHome } from "./helpers/long-home.ts";
 import { fakeClient } from "./helpers/fake-client.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
-import { fillScript, opensColorPicker, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
+import { fillScript, opensColorPicker, READ_VIEWPORT, resolveRefScript, runCodeScript, SNAPSHOT_SCRIPT, storageSetScript } from "../src/page-scripts.ts";
 import { UserError } from "../src/errors.ts";
 import { usageOf } from "../src/cli/help.ts";
 
@@ -2894,6 +2894,73 @@ describe("markdown --link-text (#134)", () => {
       expect(scripts).toHaveLength(1);
       expect(scripts[0]).toContain(line);
     }
+  });
+});
+
+describe("markdown names citations with no address (#345)", () => {
+  const button = (id: string, name: string) => ({ id, role: "button", name, tag: "button" });
+  const page = (
+    citations: { count: number; panelLinks?: number },
+    refs = [button("e9", "Sources"), button("e12", "Sources"), button("e13", "Sources of error")],
+  ) =>
+    fakeClient({
+      evaluate: (script) =>
+        script === SNAPSHOT_SCRIPT
+          ? { url: "https://c/s/1", title: "C", tree: [], refs, doc: "d" }
+          : { markdown: "Text", source: "converted", url: "https://c/s/1", title: "C", citations },
+    });
+  const inSession = (c: ReturnType<typeof fakeClient>, over: Partial<CommandContext> = {}) => ({
+    ...ctx({ session: "default" }),
+    connect: async () => c,
+    ...over,
+  });
+
+  test("the count and the last 'Sources' ref end the reply, and the ref is the session's", async () => {
+    expect(await cmdMarkdown(inSession(page({ count: 57 })))).toBe(
+      "Text\n\n57 citations have no address here: run 'bowser click e12', then 'bowser markdown' again",
+    );
+    expect((await loadState("default"))!.refs.map((r) => r.id)).toContain("e12");
+  });
+
+  test("one citation, in a named session", async () => {
+    const c = page({ count: 1 });
+    expect(await cmdMarkdown(inSession(c, { session: "app" }))).toBe(
+      "Text\n\n1 citation has no address here: run 'bowser -s=app click e12', then 'bowser -s=app markdown' again",
+    );
+  });
+
+  test.each([
+    [18, "18 links are"],
+    [1, "1 link is"],
+  ])("with the panel open and %p links there is nothing to click", async (panelLinks, links) => {
+    expect(await cmdMarkdown(inSession(page({ count: 2, panelLinks })))).toBe(
+      `Text\n\n2 citations have no address in the text; the open panel's ${links} at its end. 'bowser press Escape' closes the panel`,
+    );
+  });
+
+  test("--json has the count with the ref or the links, and the page's text alone", async () => {
+    const json = async (c: ReturnType<typeof fakeClient>) => JSON.parse(await cmdMarkdown(inSession(c, { json: true })));
+    expect(await json(page({ count: 57 }))).toMatchObject({ markdown: "Text", unresolvedCitations: { count: 57, ref: "e12" } });
+    expect((await json(page({ count: 57, panelLinks: 18 }))).unresolvedCitations).toEqual({ count: 57, panelLinks: 18 });
+  });
+
+  test("--filename keeps the line out of the file", async () => {
+    const filename = join(tmp, "citations.md");
+    expect(await cmdMarkdown(inSession(page({ count: 2 })), undefined, { filename })).toBe(
+      `wrote ${filename}\n2 citations have no address here: run 'bowser click e12', then 'bowser markdown' again`,
+    );
+    expect(await Bun.file(filename).text()).toBe("Text\n");
+  });
+
+  test("no 'Sources' ref in the snapshot, no line", async () => {
+    expect(await cmdMarkdown(inSession(page({ count: 2 }, [button("e13", "Sources of error")])))).toBe("Text");
+  });
+
+  test("a URL read without a session says to open it: a ref would be gone with its browser", async () => {
+    const c = page({ count: 2 });
+    expect(await cmdMarkdown(inSession(c), "https://c/s/1")).toBe(
+      "Text\n\n2 citations have no address here: run 'bowser open https://c/s/1', then 'bowser markdown'",
+    );
   });
 });
 

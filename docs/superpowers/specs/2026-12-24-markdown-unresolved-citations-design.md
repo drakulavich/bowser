@@ -2,7 +2,7 @@
 
 **Issue:** #345.
 Consult: none: the open points were facts about ChatGPT's markup, and the measurement below settles them.
-**Status:** draft for review. The markup was measured on 2027-01-02.
+**Status:** accepted 2027-01-02. The markup was measured the same day.
 
 ## Problem
 
@@ -48,11 +48,11 @@ Not measured: a page with several answers.
 Once the panel is open, its links are printed after the page's text, and the line says so:
 
 ```
-57 citations have no address in the text; the open panel lists 18 links, printed above. 'bowser press Escape' closes it
+57 citations have no address in the text; the open panel's 18 links are at its end. 'bowser press Escape' closes the panel
 ```
 
 - The line depends on two facts only: the page has citations, and the panel is open or not. It does not judge whether the panel
-  covers them all. A panel opened from one citation reads "lists 1 link", and the reader sees 57 against 1.
+  covers them all. A panel opened from one citation reads "1 link is at its end", and the reader sees 57 against 1.
 - `--json` adds `unresolvedCitations`: `{ count: 57, ref: "e2627" }`, or `{ count: 57, panelLinks: 18 }` with the panel open. The `markdown` field stays the page's text.
 - `--filename` prints the line after `wrote …`, and its `--json` has the same field. The file holds only the page's Markdown.
 - On a page with no citations the output is unchanged and there is no new field.
@@ -66,15 +66,20 @@ label popup buttons too, but without it the line would have nothing to offer. It
 ### Where the ref comes from
 
 When there are citations and the panel is closed, `cmdMarkdown` evaluates `SNAPSHOT_SCRIPT` and saves its refs as `snapshot` does,
-then takes the last `button` named exactly "Sources". Refs stay with their elements, so the ones the
+then takes the last `button` named exactly "Sources". With no such ref (the button is hidden, or gone by then) there is no line and no field. Refs stay with their elements, so the ones the
 caller already holds keep working. On a page with several answers that is the last answer's list; the others are not offered. The cost is one more evaluation, on these pages only. Nothing new is stored.
+
+### `markdown <url>`
+
+Its browser ends with the command, so a ref would lead nowhere. The line there is `57 citations have no address here: run 'bowser open <url>', then 'bowser markdown'`, and
+the field has the count alone. In a session with a name the commands in the line carry `-s=<name>`.
 
 ### The second read
 
 `#assistant-sources-dialog[open]` is converted after `<main>`, so `markdown` prints every link of the panel. While the panel is
 not open yet, or the click came too early, the first line is printed again with a fresh ref, and the
 caller repeats the step. With the panel open no click is offered, since it would be refused: after one citation's panel, `press Escape` and
-`markdown` give the ref of the full list. `markdown` itself does not wait.
+`markdown` give the ref of the full list. The panel takes up to a second to close too, and until then it counts as open. `markdown` itself does not wait.
 
 ## Alternatives
 
@@ -92,14 +97,16 @@ caller repeats the step. With the panel open no click is offered, since it would
 | 1 citation | `1 citation has no address here: …` |
 | Follow-up suggestions in an `li` and "Sources", no citations | no line |
 | Labelled popup buttons, no "Sources" button | no line |
+| 2 citations, "Sources" is hidden | no line |
+| `markdown <url>`, 2 citations | `2 citations have no address here: run 'bowser open <url>', then 'bowser markdown'` |
 | A closed sign-in `dialog[data-bottom-sheet]` with links | none of its links is printed |
-| 2 citations, the open panel lists 3 links | the 3 links after the page's text, then `2 citations have no address in the text; the open panel lists 3 links, printed above. …` |
-| 2 citations, the open panel holds one citation's link | that link, then `… the open panel lists 1 link, printed above. …`; no `click` in the line |
+| 2 citations, the open panel lists 3 links | the 3 links after the page's text, then `2 citations have no address in the text; the open panel's 3 links are at its end. …` |
+| 2 citations, the open panel holds one citation's link | that link, then `… the open panel's 1 link is at its end. …`; no `click` in the line |
 | `markdown e3` on a paragraph with a citation | no line |
 
 ## Definition of Done
 
-- [ ] `bun test tests/commands.test.ts -t "#345"` passes: both lines, their singulars, `--json`, `--filename`.
-- [ ] `BOWSER_E2E=1 bun test tests/e2e-markdown.test.ts -t "#345"` passes on a fixture with the measured markup, one test per page example above.
-- [ ] On the page from #345, the first `markdown` ends with the count and the ref; after `click <that ref>` the second prints all 18 addresses the panel lists.
-- [ ] `docs/commands.md`, `SKILL.md` and `CHANGELOG.md` describe the line and the `--json` field.
+- [x] `bun test tests/commands.test.ts -t "#345"` passes: both lines, their singulars, `--json`, `--filename`.
+- [x] `BOWSER_E2E=1 bun test tests/e2e-markdown.test.ts -t "#345"` passes on a fixture with the measured markup, one test per page example above.
+- [x] On the page from #345, the first `markdown` ends with the count and the ref; after `click <that ref>` the second prints all 18 addresses the panel lists.
+- [x] `docs/commands.md`, `SKILL.md` and `CHANGELOG.md` describe the line and the `--json` field.

@@ -1378,6 +1378,14 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
     }
   }`;
 
+// ChatGPT's shared pages (#345): a citation is a button, and the addresses are links in a dialog outside <main> that "Sources" opens.
+const CITATIONS = String.raw`const popups = [...document.querySelectorAll('main button[aria-haspopup="dialog"]')];
+  const count = popups.filter((b) => b.hasAttribute('aria-label')).length;
+  if (!count || !popups.some((b) => b.textContent.trim() === 'Sources')) return { markdown, source: 'converted' };
+  const panel = document.querySelector('#assistant-sources-dialog[open]');
+  if (!panel) return { markdown, source: 'converted', citations: { count } };
+  return { markdown: markdown + '\n\n' + convert(panel.childNodes), source: 'converted', citations: { count, panelLinks: panel.querySelectorAll('a[href]').length } };`;
+
 export function markdownScript(selector?: string, fetchMs?: number, linkText = false): string {
   const own =
     selector === undefined
@@ -1402,12 +1410,14 @@ export function markdownScript(selector?: string, fetchMs?: number, linkText = f
     } catch {}
   }`
       : "";
+  const withPanel = selector === undefined ? CITATIONS : "return { markdown, source: 'converted' };";
   const nodes = selector === undefined ? `(document.querySelector('main, [role=main]') || document.body).childNodes` : `[${find(selector)}]`;
   return String.raw`(async () => {
   const result = await (async () => {${own}
   const linkText = ${linkText};
   ${TO_MARKDOWN}
-  return { markdown: convert(${nodes}), source: 'converted' };
+  const markdown = convert(${nodes});
+  ${withPanel}
   })();
   return { ...result, url: location.href, title: document.title };
 })()`;
