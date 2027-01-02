@@ -4,7 +4,9 @@
 import type { FlagSpec } from "../cli/parser.ts";
 import { BrowserExited, browserExited, connectOrSpawn, NoDaemon, OlderDaemon, type ConnectOptions } from "../daemon/client.ts";
 import { isGone, type DaemonConnection, type DialogReport, type Gone, type PageState } from "../daemon/protocol.ts";
-import { resolveRefScript } from "../page-scripts.ts";
+import { resolveRefScript, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
+import type { Clock } from "../serialize.ts";
+import type { SnapshotResult } from "../snapshot.ts";
 import { loadState, resolveRef, saveState, statePath, type Ref, type SessionState } from "../state.ts";
 import { markDelivered, otherHolder, readNotice } from "./restart-lock.ts";
 import { UserError } from "../errors.ts";
@@ -28,6 +30,8 @@ export interface CommandContext {
   acks?: (() => void)[];
   /** Set by `bowser mcp`: its start time, and per session the mtime of the last notice it printed (#261). */
   restarts?: { since: number; seen: Map<string, number> };
+  /** The real clock unless a test fakes it. */
+  clock?: Clock;
   // Injected by `run`: restart.ts imports navigation.ts, which imports this module.
   restart?: (ctx: CommandContext, err: OlderDaemon | BrowserExited) => Promise<boolean>;
 }
@@ -68,7 +72,8 @@ export async function readStdin(stdin: { isTTY?: boolean } = process.stdin, read
 }
 
 export function connector(ctx: CommandContext): (session: string, opts?: ConnectOptions) => Promise<DaemonConnection> {
-  return ctx.connect ?? connectOrSpawn;
+  const connect = ctx.connect ?? connectOrSpawn;
+  return ctx.clock ? (session, opts) => connect(session, { ...opts, clock: ctx.clock }) : connect;
 }
 
 export async function withClient<T>(ctx: CommandContext, fn: (c: DaemonConnection) => Promise<T>, opts: ConnectOptions = {}): Promise<T> {
@@ -134,6 +139,21 @@ export async function loadRef(session: string, ref: string) {
   const prev = await loadState(session);
   if (!prev) throw new UserError("no open page. Run 'bowser open <url>' first.");
   return { prev, target: resolveRef(prev, ref), doc: prev.doc };
+}
+
+/** Snapshots the page and saves its refs as the session's. */
+export async function takeSnapshot(session: string, c: DaemonConnection): Promise<SnapshotResult> {
+  const snap = (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
+  await saveState({
+    ...(await loadState(session)),
+    name: session,
+    url: snap.url,
+    title: snap.title,
+    refs: snap.refs,
+    doc: snap.doc,
+    updatedAt: Date.now(),
+  });
+  return snap;
 }
 
 /** The selector of the ref's element in the live page, computed now. A ref

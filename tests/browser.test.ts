@@ -1,11 +1,12 @@
 // wrapView() against a fake view.
 import { describe, expect, test } from "bun:test";
-import { clickStep, wrapView, type ClickSample, type Clock, type NavTiming, type ViewLike } from "../src/browser.ts";
+import { clickStep, wrapView, type ClickSample, type NavTiming, type ViewLike } from "../src/browser.ts";
 import { GONE } from "../src/daemon/protocol.ts";
 import { ACTS, createHandler, dispatch } from "../src/daemon/server.ts";
 import { createSerializer } from "../src/serialize.ts";
 import type { Op } from "../src/daemon/protocol.ts";
 import { waitFor } from "./helpers/daemons.ts";
+import type { Clock } from "../src/serialize.ts";
 import { manualClock } from "./helpers/manual-clock.ts";
 import {
   CANCEL_PENDING_NAVIGATION,
@@ -22,9 +23,13 @@ import {
   hoverScript,
   LOAD_STATE,
   MUTE_MEDIA,
+  MOVED_PAGE,
   NAV_ARM,
   NAV_COUNT,
   NAV_DESTINATION,
+  hasOptionScript,
+  OPEN_PAGE,
+  moveScript,
   selectScript,
   setCheckedScript,
   STOP_LOADING,
@@ -104,7 +109,7 @@ function fakeView(over: Partial<Fake> = {}, { clickable = true, doc = "fake-doc"
         const inner = evaluate;
         return (expr: string) => {
           if (arming(expr)) return Promise.resolve(true);
-          const poll = /Symbol\.for\('bowser\.frames'\)[^]*?document\.querySelector\((".*")\);\n/.exec(expr);
+          const poll = /Symbol\.for\('bowser\.frames'\)[^]*?const el = [^]*?\}\)\((".*")\);\n/.exec(expr);
           if (!poll) return inner(expr);
           const selector = JSON.parse(poll[1]!) as string;
           let i = polled.findIndex((p) => p.selector === selector);
@@ -207,6 +212,10 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
             log.push("script");
             return answer(sent++);
           }
+          if (expr === hasOptionScript("#a", "v")) {
+            log.push("read");
+            return answer(sent++) !== false;
+          }
           return expr === hoverRead(false) || expr === hoverRead(true) ? true : undefined;
         },
       },
@@ -249,11 +258,11 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
 
   test("select polls and runs its script again while the option is missing, and takes it once it appears (#291)", async () => {
     const clock = manualClock();
-    const { v, log } = polled(SELECT, visible, (n) => n === 2);
+    const { v, log } = polled(SELECT, visible, (n) => n >= 2);
     const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
     await clock.fulfilledAt(action);
     expect(await action).toBe(true);
-    expect(log).toEqual(["poll", "script", "poll", "script", "poll", "script"]);
+    expect(log).toEqual(["poll", "script", "poll", "read", "poll", "read", "script"]);
   });
 
   test("select on an option that never appears answers false at timeoutMs, without the wait for a navigation (#291)", async () => {
@@ -262,7 +271,8 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
     const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
     expect(await clock.settledAt(action)).toBe(1000);
     expect(await action).toBe(false);
-    expect(log.filter((x) => x === "script").length).toBeGreaterThan(1);
+    expect(log.filter((x) => x === "script")).toEqual(["script"]);
+    expect(log.filter((x) => x === "read").length).toBeGreaterThan(1);
   });
 
   test("on a slow page, select on an option that never appears still answers false by timeoutMs, not the actionable timeout (#317)", async () => {
@@ -278,13 +288,70 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
 
   test("a slow first read does not cut the retries short: an option that appears later is still taken (#317)", async () => {
     const clock = manualClock();
-    const { v } = polled(SELECT, visible, (n) => n === 1);
+    const { v } = polled(SELECT, visible, (n) => n >= 1);
     const evaluate = v.evaluate;
     let reads = 0;
     v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr !== SELECT && reads++ === 0 ? 600 : 0));
     const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
     expect(await clock.fulfilledAt(action)).toBeLessThan(1000);
     expect(await action).toBe(true);
+  });
+
+  test("a select whose read is still out at timeoutMs answers false then, and selects nothing when that read finds the option late (#317)", async () => {
+    const clock = manualClock();
+    const { v, log } = polled(SELECT, visible, (n) => n >= 1);
+    const evaluate = v.evaluate;
+    // The first retry's read answers 500 ms after the budget's end.
+    v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr === hasOptionScript("#a", "v") ? 1500 : 0));
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
+    expect(await clock.settledAt(action)).toBe(1000);
+    expect(await action).toBe(false);
+    expect(b.optionMissing).toBe(true);
+    await clock.settledAt(new Promise<void>((r) => clock.setTimeout(r, 1000)));
+    expect(log).toEqual(["poll", "script", "poll", "read"]);
+    b.resetActionCancellation!();
+    expect(b.optionMissing).toBe(false);
+  });
+
+  test("a select cancelled while a retry reads sends no script, though that read finds the option (#317)", async () => {
+    const clock = manualClock();
+    const { v, log } = polled(SELECT, visible, (n) => n >= 1);
+    const evaluate = v.evaluate;
+    v.evaluate = (expr) => new Promise((r) => clock.setTimeout(() => r(evaluate(expr)), expr === hasOptionScript("#a", "v") ? 400 : 0));
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
+    clock.setTimeout(() => b.cancelAction!(), 300);
+    await clock.settledAt(action);
+    await expect(action).rejects.toThrow("request timed out before the action was sent");
+    expect(log).toEqual(["poll", "script", "poll", "read"]);
+  });
+
+  test("a retry that finds another document no longer calls the option missing (#317)", async () => {
+    const clock = manualClock();
+    const { v } = polled(
+      SELECT,
+      (n) => (n === 0 ? visible(n) : ["other", n, 10, 20, 100, 40, true]),
+      () => false,
+    );
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
+    await clock.fulfilledAt(action);
+    expect(await action).toEqual({ gone: true });
+    expect(b.optionMissing).toBe(false);
+  });
+
+  test("once a retry sends its script, the option no longer counts as missing (#317)", async () => {
+    const clock = manualClock();
+    let sent = 0;
+    const { v } = polled(SELECT, visible, (n) => n >= 1);
+    const evaluate = v.evaluate;
+    v.evaluate = (expr) => (expr === SELECT && ++sent === 2 ? new Promise(() => {}) : evaluate(expr));
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    void b.select("#a", "v", "d", 1000);
+    await clock.advance(1000);
+    expect(sent).toBe(2);
+    expect(b.optionMissing).toBe(false);
   });
 
   test("a select whose poll never answers fails with the plain timeout, not a missing option (#317)", async () => {
@@ -303,9 +370,11 @@ describe("wrapView hover, select, check and uncheck wait for their target (#270)
       (n) => (n === 0 ? visible(n) : ["d", n]),
       () => false,
     );
-    const action = wrapView(v, fast, undefined, undefined, undefined, clock).select("#a", "v", "d", 1000);
+    const b = wrapView(v, fast, undefined, undefined, undefined, clock);
+    const action = b.select("#a", "v", "d", 1000);
     expect(await clock.settledAt(action)).toBe(1000);
     await expect(action).rejects.toThrow("timeout waiting for '#a' to be actionable");
+    expect(b.optionMissing).toBe(false);
     expect(log.filter((x) => x === "script")).toEqual(["script"]);
   });
 
@@ -835,7 +904,7 @@ const slow = { graceMs: 1_000, settleMs: 2_000 };
 /** The calls without the mute script each landing runs. */
 const withoutMute = (calls: Calls): Calls => calls.filter(([n, a]) => !(n === "evaluate" && a[0] === MUTE_MEDIA));
 /** The calls an action made, without the watch's own page reads. */
-const own = (calls: Calls): Calls => withoutMute(calls).filter(([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT)));
+const own = (calls: Calls): Calls => withoutMute(calls).filter(([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT || a[0] === DOC_ID)));
 
 describe("wrapView mute (#227)", () => {
   test("each landing mutes the page's media", async () => {
@@ -1516,6 +1585,185 @@ describe("navigate over a navigation still loading", () => {
       },
     });
     await expect(wrapView(v, fast).navigate("nope")).rejects.toThrow("bad URL");
+  });
+});
+
+// #367, measured on WebKit (Bun 1.5.0): a navigate() to another fragment of the open page never settles.
+describe("navigate to a fragment", () => {
+  const cases: [at: string, to: string, moved?: string][] = [
+    ["https://x/p", "https://x/p#b", "https://x/p#b"],
+    ["https://x/p#a", "https://x/p#", "https://x/p#"],
+    ["https://x/p#a", "https://X/p#é x", "https://x/p#%C3%A9%20x"],
+    ["https://x/p#a", "https://x/p#a"],
+    ["https://x/p#%C3%A9", "https://x/p#é"],
+    ["https://x/p#a", "https://x/p"],
+    ["https://x/p#a", "https://x/p?q#a"],
+  ];
+  for (const [at, to, moved] of cases) {
+    test(`from ${at} to ${to} ${moved ? "moves within the page" : "loads the page"}`, async () => {
+      const v = fakeView({
+        evaluate: async (expr) => {
+          v.calls.push(["evaluate", [expr]]);
+          return expr === DOC_ID
+            ? "d1"
+            : expr === OPEN_PAGE
+              ? ["d1", at]
+              : expr === MOVED_PAGE
+                ? ["d1", 0]
+                : expr.includes("location.href =")
+                  ? true
+                  : undefined;
+        },
+      });
+      await wrapView(v, fast).navigate(to);
+      expect(v.calls.filter(([op, [arg]]) => op === "navigate" || String(arg).includes("location.href ="))).toEqual([
+        moved ? ["evaluate", [moveScript(moved, "d1")]] : ["navigate", [to]],
+      ]);
+    });
+  }
+});
+
+describe("navigate to a fragment whose handler opens a page", () => {
+  /** The page's answers; `moved` runs when the page moves, before the move answers. */
+  function handling(moved: (v: Fake, page: { navs: number; doc: string }) => void) {
+    const { v, page: counted } = pageNavView();
+    const page = Object.assign(counted, { doc: "d1" });
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === DOC_ID) return page.doc;
+      if (expr === OPEN_PAGE) return [page.doc, "https://x/p"];
+      if (expr === MOVED_PAGE) return [page.doc, page.navs];
+      if (expr === LOAD_STATE) return [page.doc, "interactive"];
+      if (expr.includes("location.href =")) {
+        if (expr !== moveScript("https://x/p#b", page.doc)) return false;
+        moved(v, page);
+        return true;
+      }
+      return answer(expr);
+    };
+    return v;
+  }
+
+  test("a page slow to name its address is still moved within", async () => {
+    const clock = manualClock();
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === OPEN_PAGE) await new Promise<void>((r) => clock.setTimeout(r, 2000));
+      return answer(expr);
+    };
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(2040);
+  });
+
+  test("a page that lands while its address is read is the one moved, with nothing to wait for", async () => {
+    const clock = manualClock();
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    let doc = "d1";
+    v.evaluate = async (expr) => {
+      if (expr === OPEN_PAGE) {
+        doc = "d2";
+        return [doc, "https://x/p"];
+      }
+      if (expr === MOVED_PAGE) return [doc, 0];
+      if (expr.includes("location.href =")) return expr === moveScript("https://x/p#b", doc);
+      return answer(expr);
+    };
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(40);
+  });
+
+  test("a page replaced before the move is left by a load, not moved", async () => {
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => (expr.includes("location.href =") ? false : answer(expr));
+    await wrapView(v, fast).navigate("https://x/p#b");
+    expect(v.calls).toContainEqual(["navigate", ["https://x/p#b"]]);
+  });
+
+  test("waits past settleMs for that page to land", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.land("https://x/opened"), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+    expect(v.url).toBe("https://x/opened");
+  });
+
+  test("the -999 of a navigation the move cancelled is not that page's landing", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      v.onNavigationFailed?.(new Error(CANCELLED));
+      clock.setTimeout(() => page.navs++, 15);
+      clock.setTimeout(() => v.land("https://x/opened"), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
+    expect(v.url).toBe("https://x/opened");
+  });
+
+  test("two pages its handler opens at once: the first one's -999 past graceMs is not the landing", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs = 2;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 60);
+      clock.setTimeout(() => v.land("https://x/opened"), 300);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(300);
+  });
+
+  test("its handler's only navigation, cancelled within graceMs, leaves nothing to wait for", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 10);
+    });
+    const b = onClock(v, fast, clock);
+    expect(await clock.fulfilledAt(b.navigate("https://x/p#b"))).toBe(40);
+    expect(b.navigationPending).toBe(false);
+  });
+
+  test("a page its handler opens that is there but still loading is awaited", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      clock.setTimeout(() => (page.doc = "d2"), 20);
+      clock.setTimeout(() => v.land("https://x/opened"), 3000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(3000);
+  });
+
+  test("a page its handler opens whose load never ends answers on the load cap", async () => {
+    const clock = manualClock();
+    const v = handling((_, page) => {
+      page.navs++;
+      clock.setTimeout(() => (page.doc = "d2"), 1000);
+    });
+    const at = await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"), 8000);
+    expect(at).toBeGreaterThanOrEqual(6000);
+    expect(at).toBeLessThan(6300);
+  });
+
+  test("a page whose reads fail after the move is given up once the request timed out", async () => {
+    const clock = manualClock();
+    const v = handling(() => {});
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === MOVED_PAGE) throw new Error("unreadable");
+      return answer(expr);
+    };
+    const b = onClock(v, fast, clock);
+    clock.setTimeout(() => b.cancelAction!(), 500);
+    const at = await clock.fulfilledAt(b.navigate("https://x/p#b"));
+    expect(at).toBeGreaterThanOrEqual(500);
+    expect(at).toBeLessThan(550);
+  });
+
+  test("a handler's navigation that opens no page ends the wait", async () => {
+    const clock = manualClock();
+    const v = handling((v, page) => {
+      page.navs++;
+      clock.setTimeout(() => v.onNavigationFailed?.(new Error("Frame load interrupted")), 5000);
+    });
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).navigate("https://x/p#b"))).toBe(5000);
   });
 });
 
@@ -2587,7 +2835,7 @@ describe("navigate caps its wait for load (ET-52)", () => {
     const { v } = hangingLoad(clock, {
       state: "loading",
       read: (expr) => {
-        if (expr === LEAVE_INITIAL_DOCUMENT) {
+        if (expr === LEAVE_INITIAL_DOCUMENT || expr === STOP_LOADING) {
           if (pending > 0) return Promise.reject(new Error("an evaluate is already pending"));
           return Promise.resolve(undefined);
         }
@@ -2603,7 +2851,7 @@ describe("navigate caps its wait for load (ET-52)", () => {
       },
     });
     v.url = "";
-    const b = onClock(v, fast, clock);
+    const b = onClock(v, slow, clock);
     void b.navigate("https://x/never");
     await new Promise((r) => setImmediate(r));
     await clock.settledAt(b.interrupt());
@@ -2614,9 +2862,12 @@ describe("navigate caps its wait for load (ET-52)", () => {
 
   // Greptile on #214: a watcher ended by a recovery won the race, and navigate
   // returned with go() pending.
-  test("a recovery that ends the watcher leaves navigate pending", async () => {
+  test.each([
+    ["is refused", () => Promise.reject(new Error("an evaluate is already pending"))],
+    ["lands nothing", () => Promise.resolve(undefined)],
+  ])("a recovery whose stop %s reloads once and leaves navigate pending", async (_, answer) => {
     const clock = manualClock();
-    const { v } = hangingLoad(clock, { state: "loading" });
+    const { v } = hangingLoad(clock, { state: "loading", read: (expr) => (expr === STOP_LOADING ? answer() : undefined) });
     const b = onClock(v, fast, clock);
     let settled = false;
     void b.navigate("https://x/hang").then(
@@ -2627,6 +2878,65 @@ describe("navigate caps its wait for load (ET-52)", () => {
     await clock.settledAt(b.interrupt());
     await clock.settledAt(new Promise((r) => clock.setTimeout(() => r(undefined), 3000)));
     expect(settled).toBe(false);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(1);
+  });
+
+  test("a recovery whose stop is reported 5 ms after it answers sends no reload", async () => {
+    const clock = manualClock();
+    const { v } = hangingLoad(clock, { state: "loading" });
+    const b = onClock(v, slow, clock);
+    void b.navigate("https://x/hang");
+    await clock.advance(1000);
+    const interrupted = b.interrupt();
+    await clock.settledAt(interrupted);
+    expect(await interrupted).toBe(true);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(0);
+  });
+
+  // The next command's evaluate is refused while the stop's is pending.
+  test("a recovery whose stop lands before it answers ends with the answer", async () => {
+    const clock = manualClock();
+    const { v } = hangingLoad(clock, {
+      state: "loading",
+      read: (expr) => {
+        if (expr !== STOP_LOADING) return undefined;
+        clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+        return new Promise((r) => {
+          clock.setTimeout(() => {
+            answered = true;
+            r(undefined);
+          }, 50);
+        });
+      },
+    });
+    let answered = false;
+    const b = onClock(v, slow, clock);
+    void b.navigate("https://x/hang");
+    await clock.advance(1000);
+    const answeredFirst = b.interrupt().then(() => answered);
+    await clock.settledAt(answeredFirst);
+    expect(await answeredFirst).toBe(true);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(0);
+  });
+
+  test("a recovery that gave up on the watcher's read sends no stop when the read ends", async () => {
+    const clock = manualClock();
+    const { v } = hangingLoad(clock, {
+      state: "loading",
+      read: (expr) =>
+        expr === LOAD_STATE
+          ? new Promise((r) => {
+              clock.setTimeout(() => r([2, "loading"]), 1500);
+            })
+          : undefined,
+    });
+    const b = onClock(v, slow, clock);
+    void b.navigate("https://x/hang");
+    await clock.advance(100);
+    void b.interrupt();
+    await clock.advance(3000);
+    expect(v.calls.filter(([n]) => n === "reload")).toHaveLength(1);
+    expect(evaluated(v, STOP_LOADING)).toBe(0);
   });
 
   // Greptile on #214: go() rejected with the replaced navigation's -999
@@ -2761,5 +3071,180 @@ describe("a ref action on another document than its snapshot's does nothing (#11
       ["click", ["#a"]],
       ["type", ["hi"]],
     ]);
+  });
+});
+
+// The same cap on reload. WebKit reports nothing when a second reload replaces
+// one whose document has committed, so without the cap no landing ended the wait.
+describe("reload caps its wait for load as navigate does", () => {
+  /** A committed page whose reload is answered after 50 ms with a new document
+   *  that never fires load, unless `loadAt`. view.loading stays false throughout and
+   *  window.stop() lands a -999 only while the load runs, as on WebKit (Bun 1.5.0). */
+  function hangingReload(clock: ReturnType<typeof manualClock>, opts: { loadAt?: number } = {}) {
+    const page = { doc: 1, state: "complete" };
+    let running = false;
+    const v = fakeView({
+      reload: async () => {
+        v.calls.push(["reload", []]);
+        running = true;
+        clock.setTimeout(() => {
+          page.doc++;
+          page.state = "interactive";
+        }, 50);
+        if (opts.loadAt !== undefined)
+          clock.setTimeout(() => {
+            running = false;
+            v.land("https://x/");
+          }, opts.loadAt);
+      },
+      evaluate: async (expr) => {
+        v.calls.push(["evaluate", [expr]]);
+        if (expr === DOC_ID) return page.doc;
+        if (expr === LOAD_STATE) return [page.doc, page.state];
+        if (expr === STOP_LOADING && running) {
+          running = false;
+          clock.setTimeout(() => v.onNavigationFailed?.(new Error(CANCELLED)), 5);
+        }
+        return undefined;
+      },
+    });
+    return v;
+  }
+  const count = (v: Fake, expr: string) => v.calls.filter(([n, a]) => n === "evaluate" && a[0] === expr).length;
+
+  test("answers 5 s after the new document is parsed, with no navigation left pending", async () => {
+    const clock = manualClock();
+    const b = onClock(hangingReload(clock), fast, clock);
+    const at = await clock.fulfilledAt(b.reload(), 8000);
+    // Parsed at the first read after 50 ms (100), capped one read past 5100.
+    expect(at).toBeGreaterThanOrEqual(5100);
+    expect(at).toBeLessThan(5300);
+    expect(b.navigationPending).toBe(false);
+    expect(b.phase).toBe("idle");
+  });
+
+  test("the next action stops the load first and waits for its own navigation, not the stop's -999", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    v.click = async (s) => {
+      v.calls.push(["click", [s]]);
+      clock.setTimeout(() => v.land("https://x/next"), 30);
+    };
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 8000);
+    const skip = v.calls.length;
+    const start = clock.now();
+    const done = await clock.fulfilledAt(b.click("#l", undefined, "fake-doc"));
+    const sent = v.calls.slice(skip).filter(([n, a]) => n === "click" || a[0] === STOP_LOADING);
+    expect(sent).toEqual([
+      ["evaluate", [STOP_LOADING]],
+      ["click", ["#l"]],
+    ]);
+    expect(done - start).toBeGreaterThanOrEqual(35);
+    expect(v.url).toBe("https://x/next");
+  });
+
+  test("a load that finished after the cap is not stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock, { loadAt: 6000 });
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 5900);
+    await clock.advance(1000);
+    const reads = count(v, NAV_COUNT);
+    await clock.advance(1000);
+    expect(count(v, NAV_COUNT)).toBe(reads);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(0);
+  });
+
+  // A crashed page fails every read (F34), and reload is how it comes back.
+  test("a page that fails every read is still reloaded, and its landing awaited", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock, { loadAt: 3000 });
+    v.evaluate = async () => {
+      throw new Error("JavaScript execution returned a result of an unsupported type");
+    };
+    expect(await clock.fulfilledAt(onClock(v, fast, clock).reload(), 8000)).toBe(3000);
+  });
+
+  test("a capped reload that cancelled an earlier navigation is still stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const { reload } = v;
+    v.reload = async () => {
+      await reload();
+      v.onNavigationFailed?.(new Error(CANCELLED));
+    };
+    const b = onClock(v, fast, clock);
+    expect(await clock.fulfilledAt(b.reload(), 8000)).toBeGreaterThanOrEqual(5100);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(1);
+  });
+
+  test("a load that finished during the cap's last read is not stopped by the next command", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const evaluate = v.evaluate;
+    let landed = false;
+    v.evaluate = async (expr) => {
+      const answer = await evaluate(expr);
+      if (expr === LOAD_STATE && clock.now() >= 5100 && !landed) {
+        landed = true;
+        v.land("https://x/");
+      }
+      return answer;
+    };
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 8000);
+    expect(landed).toBe(true);
+    await clock.settledAt(b.click("#l", undefined, "fake-doc"));
+    expect(count(v, STOP_LOADING)).toBe(0);
+  });
+
+  test("a page that answers after 1 s delays the reload by the grace alone, and is still capped", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const { evaluate, reload } = v;
+    let sentAt: number | undefined;
+    v.evaluate = async (expr) => {
+      const answer = await evaluate(expr);
+      if (clock.now() < 1000) await new Promise<void>((r) => clock.setTimeout(r, 1000 - clock.now()));
+      return answer;
+    };
+    v.reload = () => {
+      sentAt = clock.now();
+      return reload();
+    };
+    const at = await clock.fulfilledAt(onClock(v, fast, clock).reload(), 8000);
+    expect(sentAt).toBe(40);
+    // Parsed at the first read after 1000, capped one read past 6000.
+    expect(at).toBeGreaterThanOrEqual(6000);
+    expect(at).toBeLessThan(6300);
+  });
+
+  test("a landing after the cap is not read as a pending navigation", async () => {
+    const clock = manualClock();
+    const v = hangingReload(clock);
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.reload(), 8000);
+    const reads = count(v, NAV_COUNT);
+    v.onNavigationFailed?.(new Error(CANCELLED));
+    await clock.advance(100);
+    expect(count(v, NAV_COUNT)).toBe(reads);
+    expect(b.navigationPending).toBe(false);
+  });
+
+  test("a reload whose document is never parsed ends once interrupt() has replaced it, though neither lands", async () => {
+    const clock = manualClock();
+    const v = fakeView({ reload: async () => {} });
+    const b = onClock(v, fast, clock);
+    const reloaded = b.reload();
+    await clock.advance(1000);
+    expect(b.phase).toBe("awaiting-navigation");
+    const freed = b.interrupt();
+    await clock.fulfilledAt(reloaded, 3000);
+    await clock.fulfilledAt(freed);
+    expect(await freed).toBe(false);
+    expect(b.phase).toBe("idle");
   });
 });

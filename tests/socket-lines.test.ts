@@ -31,6 +31,16 @@ describe("lineReader", () => {
     read(bytes("e\n"));
     expect(lines).toEqual(["a", "b", "cde"]);
   });
+
+  test("a line over several chunks, ended by a chunk that holds another line and a start", () => {
+    const lines: string[] = [];
+    const read = lineReader((l) => lines.push(l));
+    read(bytes("a"));
+    read(bytes("b"));
+    read(bytes("c\nd\ne"));
+    read(bytes("f\n\n"));
+    expect(lines).toEqual(["abc", "d", "ef", ""]);
+  });
 });
 
 describe("DaemonClient reads a reply split inside a character", () => {

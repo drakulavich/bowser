@@ -6,6 +6,7 @@ import {
   fillScript,
   hoverScript,
   runCodeScript,
+  hasOptionScript,
   selectScript,
   setCheckedScript,
   storageDeleteScript,
@@ -16,6 +17,7 @@ import {
   storageScript,
   resolveRefScript,
   SNAPSHOT_SCRIPT,
+  waitForScript,
 } from "../src/page-scripts.ts";
 
 const nasty = `a"b'c\\d`;
@@ -24,7 +26,7 @@ const quoted = JSON.stringify(nasty);
 describe("page scripts quote their inputs", () => {
   test("selector builders embed JSON.stringify(selector)", () => {
     for (const s of [hoverScript(nasty), selectScript(nasty, "v"), setCheckedScript(nasty, true), fillScript(nasty, "v")]) {
-      expect(s).toContain(`document.querySelector(${quoted})`);
+      expect(s).toContain(`})(${quoted})`);
     }
     expect(selectScript("#s", nasty)).toContain(`const want = ${quoted};`);
     expect(fillScript("#s", nasty)).toContain(`const text = ${quoted};`);
@@ -127,4 +129,19 @@ describe("a ref resolves only in the document whose snapshot saved it", () => {
   test("the same document goes on to the element lookup", () => {
     expect(inWindow(store("page-a"), "page-a")).toBeNull();
   });
+});
+
+test("--text-gone does not hold on a document that has no body yet", () => {
+  const gone = (document: object) => JSON.parse(new Function("document", "location", `return ${waitForScript("text-gone", nasty)}`)(document, {})).met;
+  expect(gone({ body: null })).toBe(false);
+  expect(gone({ body: { innerText: `x ${nasty}` } })).toBe(false);
+  expect(gone({ body: { innerText: "done" } })).toBe(true);
+});
+
+test("an element that is no longer a select counts as having the option, so selectScript fails on it at once", () => {
+  const has = (el: object | null) => new Function("document", "window", `return ${hasOptionScript("#a", "v")}`)({ querySelector: () => el }, {});
+  expect(has({ options: [{ value: "x", label: "x" }] })).toBe(false);
+  expect(has({ options: [{ value: "x", label: "v" }] })).toBe(true);
+  expect(has({})).toBe(true);
+  expect(has(null)).toBe(true);
 });

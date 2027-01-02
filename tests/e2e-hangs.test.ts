@@ -21,9 +21,9 @@ import { join } from "node:path";
 
 import type { CommandContext } from "../src/commands/context.ts";
 import { cmdClick, cmdFill } from "../src/commands/interaction.ts";
-import { cmdClose, cmdGoto, cmdOpen } from "../src/commands/navigation.ts";
+import { cmdClose, cmdGoto, cmdHistory, cmdOpen } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
-import { cmdSnapshot } from "../src/commands/snapshot.ts";
+import { cmdMarkdown, cmdSnapshot } from "../src/commands/snapshot.ts";
 import { loadState } from "../src/state.ts";
 import { waitFor } from "./helpers/daemons.ts";
 
@@ -49,6 +49,10 @@ const FORM_PAGE = `<!doctype html><title>Form</title>
 <form action="/never" method="post"><input name="a" aria-label="First"><input name="b" aria-label="Second"><button>Send</button></form>`;
 /** ET-52: parsed at once, but its image never answers, so `load` never fires. */
 const IMAGE_PAGE = `<!doctype html><title>Image</title><h1>Text is here</h1><img src="/never" alt=""><a href="/">Home</a>`;
+/** Its script answers the first request only, so a reload never gets past parsing. */
+const BLOCKED_PAGE = `<!doctype html><title>Blocked</title><script src="/once"></script><h1>Parsed</h1>`;
+/** #363: its script never answers, so no goto gets past parsing. */
+const STUCK_PAGE = `<!doctype html><title>Stuck</title><h1>Above</h1><script src="/never"></script><h1>Below</h1>`;
 /** ET-13: a page whose script replaces it with the next one every 10 ms,
  *  well inside the 200 ms /late takes to answer. */
 const bouncePage = (n: number) => `<!doctype html><title>Bounce ${n}</title><script>setTimeout(() => location.replace("/jsbounce?n=${n + 1}"), 10)</script>`;
@@ -72,6 +76,7 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
   let base: string;
   let never2Requested: Promise<void> = Promise.resolve();
   let neverHits = 0;
+  let onceHits = 0;
   let resolveNever2Requested = () => {};
   const sessions: string[] = [];
 
@@ -132,13 +137,17 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
       async fetch(req) {
         const path = new URL(req.url).pathname;
         // A server that never answers: the navigation never settles.
-        if (path === "/never" || path === "/never2") {
+        if (path === "/never" || path === "/never2" || (path === "/once" && onceHits++ > 0)) {
           if (path === "/never2") resolveNever2Requested();
-          else neverHits++;
+          else if (path === "/never") neverHits++;
           return new Promise<Response>(() => {});
         }
         if (path === "/slow" || path === "/slow2") await Bun.sleep(SLOW_MS);
         if (path === "/late") await Bun.sleep(200);
+        if (path === "/half")
+          return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode("<!doctype html><title>Half</title><h1>Above</h1>")) }), {
+            headers: { "content-type": "text/html; charset=utf-8" },
+          });
         if (path === "/r302") return Response.redirect(`${base}/form`, 302);
         if (path === "/jsbounce")
           return new Response(bouncePage(Number(new URL(req.url).searchParams.get("n") ?? 0)), {
@@ -147,6 +156,8 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
         const page =
           {
             "/image": IMAGE_PAGE,
+            "/blocked": BLOCKED_PAGE,
+            "/stuck": STUCK_PAGE,
             "/slow": SLOW_PAGE,
             "/slow2": SLOW_TWO_PAGE,
             "/shadowed": SHADOWED_PAGE,
@@ -358,6 +369,55 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
     await cmdGoto(ctx, `${base}/image`);
     expect(await cmdGoto(ctx, `${base}/`)).toContain(`${base}/`);
   }, 60_000);
+  test(
+    "reload of a page whose image never loads answers within the cap, twice, and the session goes on",
+    async () => {
+      const ctx = await openWith("reloadimage", 20_000);
+      await cmdGoto(ctx, `${base}/image`);
+      for (let i = 0; i < 2; i++) {
+        await cmdEval(ctx, "window.before = true");
+        const reload = await timed(() => cmdHistory(ctx, "reload"));
+        expect(reload.error).toBeUndefined();
+        expect(reload.ms).toBeLessThan(8000);
+        expect(await cmdEval(ctx, "document.title + ' ' + (window.before ?? 'reloaded')")).toBe("Image reloaded");
+      }
+      await cmdSnapshot(ctx);
+      const home = (await loadState(ctx.session))!.refs.find((r) => r.name === "Home")!.id;
+      await cmdClick(ctx, home);
+      expect(await cmdEval(ctx, "location.href")).toBe(`${base}/`);
+    },
+    openTimeout(20_000, 40_000),
+  );
+  test("a reload held in parsing by a script that never answers times out, and the next goto works", async () => {
+    const ctx = await openFresh("reloadparsing", 25_000);
+    await cmdGoto(ctx, `${base}/blocked`);
+    process.env.BOWSER_OP_TIMEOUT_MS = "4000";
+    const reload = await timed(() => cmdHistory(ctx, "reload"));
+    expect(reload.error).toContain("'reload' timed out after 4000ms");
+    // Queued behind the recovery, which gives the replacing reload 10 s to land.
+    process.env.BOWSER_OP_TIMEOUT_MS = "25000";
+    expect(await cmdGoto(ctx, `${base}/form`)).toBe(`navigated to ${base}/form`);
+  }, 60_000);
+  test.each([
+    ["a script that never answers", "363-script", "/", "/stuck"],
+    ["a script that never answers, as the session's first page", "363-first", undefined, "/stuck"],
+    ["a body that stalls halfway", "363-body", "/", "/half"],
+  ])(
+    "#363: after a goto held in parsing by %s times out, the next goto works",
+    async (_, session, from, path) => {
+      const ctx = await openFresh(session, 25_000);
+      if (from) await cmdGoto(ctx, base + from);
+      process.env.BOWSER_OP_TIMEOUT_MS = "4000";
+      const stuck = await timed(() => cmdGoto({ ...ctx, command: "goto" }, base + path));
+      expect(stuck.error).toBe("'goto' timed out after 4000ms (in its 'navigate' step)");
+      // Recovery starts 2 s after the timeout; the old reload freed the stalled body only after 8 s.
+      process.env.BOWSER_OP_TIMEOUT_MS = "6000";
+      expect(await cmdEval(ctx, "location.pathname + ' ' + document.querySelector('h1')?.textContent")).toBe(`${path} Above`);
+      expect(await cmdGoto(ctx, `${base}/form`)).toBe(`navigated to ${base}/form`);
+      expect(await cmdEval(ctx, "document.title")).toBe("Form");
+    },
+    60_000,
+  );
   // Retried until https://github.com/oven-sh/bun/issues/47396 is fixed (#256): the page's own navigation can land under our URL.
   test(
     "ET-13: a goto during the page's own script navigation lands where asked or says it was replaced; a redirect still lands",
@@ -563,4 +623,44 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
     },
     openTimeout(30_000, 60_000),
   );
+
+  test("#367: open and goto to another fragment of the open page answer at once and keep the page's state", async () => {
+    const ctx = await openWith("hangfragment", 5000);
+    const file = join(tmp, "a page.html");
+    await Bun.write(file, HOME_PAGE);
+    for (const url of [`${base}/`, Bun.pathToFileURL(file).href]) {
+      await cmdGoto(ctx, url);
+      await cmdEval(ctx, "window.kept = 'yes'");
+      expect(await cmdGoto(ctx, `${url}#b`)).toBe(`navigated to ${url}#b`);
+      expect(await cmdOpen(ctx, `${url}#é`)).toBe(`opened ${url}#%C3%A9  "Home"`);
+      expect(await cmdEval(ctx, "window.kept + ' ' + location.href")).toBe(`yes ${url}#%C3%A9`);
+    }
+  }, 60_000);
+  test("#367: goto to a fragment whose hashchange handler opens a slow page answers once that page is there", async () => {
+    const ctx = await openWith("hanghashchange", 10_000);
+    await cmdEval(ctx, "void addEventListener('hashchange', () => { location.href = '/slow'; })");
+    expect(await cmdGoto(ctx, `${base}/#b`)).toBe(`navigated to ${base}/slow`);
+    expect(await cmdEval(ctx, "document.title")).toBe("Slow");
+  }, 60_000);
+
+  test("#367: goto to a fragment drops a slow page still on its way and keeps the open page's own requests", async () => {
+    const ctx = await openWith("hangfragpending", 10_000);
+    await cmdEval(ctx, "void (window.got = '', fetch('/slow').then((r) => r.text()).then(() => { got = 'fetched'; }, (e) => { got = String(e); }))");
+    expect(await cmdGoto(ctx, `${base}/#b`)).toBe(`navigated to ${base}/#b`);
+    await cmdEval(ctx, "new Promise((r) => { const t = setInterval(() => { if (got) { clearInterval(t); r(); } }, 20); })");
+    expect(await cmdEval(ctx, "got")).toBe("fetched");
+    await cmdEval(ctx, "void (location.href = '/slow')");
+    expect(await cmdGoto(ctx, `${base}/#c`)).toBe(`navigated to ${base}/#c`);
+  }, 60_000);
+
+  test("markdown <url> fails and ends its browser process when that process stops answering", async () => {
+    process.env.BOWSER_OP_TIMEOUT_MS = "1000";
+    const browser = async () =>
+      Number(await new Response(Bun.spawn(["pgrep", "-P", String(process.pid), "-f", "own-browser-main"], { stdout: "pipe" }).stdout).text());
+    const read = timed(() => cmdMarkdown({ session: "default", json: false }, `${base}/never`));
+    expect(await waitFor(async () => (await browser()) > 0)).toBe(true);
+    process.kill(await browser(), "SIGSTOP");
+    expect((await read).error).toBe("the browser did not answer within 1000ms");
+    expect(await waitFor(async () => (await browser()) === 0)).toBe(true);
+  }, 30_000);
 });

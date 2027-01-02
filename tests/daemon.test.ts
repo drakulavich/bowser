@@ -8,11 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { ensureSessionDir, profileDir, saveState, sessionDir } from "../src/state.ts";
+import { ensureSessionDir, profileDir, saveState, sessionDir, statePath } from "../src/state.ts";
 
 import pkg from "../package.json";
 import { reportFailure } from "../src/cli.ts";
 import {
+  BrowserExited,
   connectOrSpawn,
   type ConnectOptions,
   daemonCommand,
@@ -25,8 +26,9 @@ import {
 } from "../src/daemon/client.ts";
 import { removePidFileIfOwned } from "../src/daemon/server.ts";
 import { claimSession, looksLikeOurDaemon } from "../src/daemon/pidfile.ts";
-import { daemonPids, killDaemons, waitFor } from "./helpers/daemons.ts";
+import { daemonPids, holdSession, killDaemons, waitFor } from "./helpers/daemons.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
+import { manualClock } from "./helpers/manual-clock.ts";
 
 describe("socketPath", () => {
   test("resolves under process.env.HOME at call time", () => {
@@ -334,12 +336,7 @@ describe("connectOrSpawn after the session's browser exited (F28)", () => {
   describe("a live daemon of ours that does not accept connections", () => {
     const unreachable = async (session: string) => {
       await crashed(session);
-      const holder = Bun.spawn([process.execPath, "-e", "setInterval(()=>{},1e9)", "/x/src/daemon/main.ts", session], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      });
-      await waitFor(async () => (await daemonPids(session)).includes(holder.pid));
+      const holder = await holdSession(session);
       await Bun.write(pidPath(session), String(holder.pid));
       return holder;
     };
@@ -362,10 +359,15 @@ describe("connectOrSpawn after the session's browser exited (F28)", () => {
     });
 
     test("open names close once its new daemon finds the session held", async () => {
-      const session = "unreachable-open";
+      const session = `unreach-${process.pid}`;
       const holder = await unreachable(session);
       try {
-        expect(await refusal(session, { reopen: true })).toBe(
+        const clock = manualClock();
+        const refused = refusal(session, { reopen: true, clock });
+        await clock.parked(50);
+        // The spawned daemon found the session held, and left.
+        expect(await waitFor(async () => (await daemonPids(session)).every((pid) => pid === holder.pid))).toBe(true);
+        expect(await clock.drive(refused, 50)).toBe(
           `session '${session}' is not reachable: its daemon (pid ${holder.pid}) is running but does not accept connections; run 'bowser close -s ${session}'`,
         );
       } finally {
@@ -404,18 +406,41 @@ describe("connectOrSpawn health check", () => {
     await ensureSessionDir(session);
     const server = Bun.listen({ unix: socketPath(session), socket: { data() {} } });
     try {
-      const started = Date.now();
+      const clock = manualClock();
       // Told apart from a refused connection even when no spawn is wanted:
       // `close` must not treat a running daemon's socket as stale (F3).
-      await expect(connectOrSpawn(session, { spawn: false })).rejects.toBeInstanceOf(DaemonNotAnswering);
-      await expect(connectOrSpawn(session)).rejects.toThrow(/run 'bowser close -s wedged'/);
-      // The point is that it returns at all; the bound is generous so a loaded
-      // CI machine does not fail on timing.
-      expect(Date.now() - started).toBeLessThan(5000);
+      await expect(clock.drive(connectOrSpawn(session, { spawn: false, clock }), 1000)).rejects.toBeInstanceOf(DaemonNotAnswering);
+      await expect(clock.drive(connectOrSpawn(session, { clock }), 1000)).rejects.toThrow(/run 'bowser close -s wedged'/);
+      expect(clock.now()).toBe(2000);
     } finally {
       server.stop(true);
     }
   }, 15_000);
+
+  test("a daemon that hangs up on the health check is exiting, not stuck: it counts as gone (#378)", async () => {
+    const session = "exiting";
+    await ensureSessionDir(session);
+    const server = Bun.listen({ unix: socketPath(session), socket: { data: (s) => void s.end() } });
+    try {
+      await expect(connectOrSpawn(session, { spawn: false })).rejects.toThrow(`no daemon for session '${session}'`);
+      await Bun.write(statePath(session), "{}");
+      await expect(connectOrSpawn(session)).rejects.toBeInstanceOf(BrowserExited);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("open spawns no daemon beside one that hangs up: an upgrade restart may be starting its own (#378)", async () => {
+    const session = "exiting-open";
+    await ensureSessionDir(session);
+    const server = Bun.listen({ unix: socketPath(session), socket: { data: (s) => void s.end() } });
+    try {
+      // Off macOS the spawn path refuses with its own message, so a wrong turn starts no browser.
+      await expect(connectOrSpawn(session, { reopen: true, platform: "linux" })).rejects.toBeInstanceOf(DaemonNotAnswering);
+    } finally {
+      server.stop(true);
+    }
+  });
 });
 
 // A daemon that exits, crashes or is killed mid-request must not leave the
@@ -555,13 +580,8 @@ describe("session claim (F29)", () => {
 
   /** A process `ps` shows as our daemon for `session`: a live holder. */
   const liveHolder = async (session: string) => {
-    const p = Bun.spawn([process.execPath, "-e", "setInterval(()=>{},1e9)", "/x/src/daemon/main.ts", session], {
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
+    const p = await holdSession(session);
     spawned.push(p);
-    await waitFor(async () => (await daemonPids(session)).includes(p.pid));
     return p;
   };
 

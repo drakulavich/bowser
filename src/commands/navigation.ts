@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { str } from "../cli/parser.ts";
 import { DaemonNotAnswering, liveDaemonPid, pidPath, socketPath } from "../daemon/client.ts";
 import { claimSession, isAlive, isOurDaemon } from "../daemon/pidfile.ts";
+import { REAL_CLOCK, sleep, type Clock } from "../serialize.ts";
 import { ensureSessionDir, isValidSessionName, loadState, profileDir, saveState, sessionDir, sessionsRoot, statePath, type SessionState } from "../state.ts";
 import { claimRestartLock, LOCK, releaseRestartLock } from "./restart-lock.ts";
 import { connector, emptyState, reply, replyPage, syncState, withPageClient, type CommandContext, type Command } from "./context.ts";
@@ -15,7 +16,7 @@ import { UserError } from "../errors.ts";
  *  state op reads the page's location.href (realUrl), which stays about:blank
  *  when the first navigation never commits, so reaching here with about:blank
  *  is a genuine load failure. */
-function assertNavigated(requested: string, finalUrl: string): void {
+export function assertNavigated(requested: string, finalUrl: string): void {
   if (requested && requested !== "about:blank" && finalUrl === "about:blank") {
     throw new Error(`navigate: page did not load ${requested} (ended on about:blank)`);
   }
@@ -25,15 +26,23 @@ function assertNavigated(requested: string, finalUrl: string): void {
  *  them gets `http://`, every other host `https://`. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/** The schemes WebKit shows a page for. It hands any other to the macOS app registered for it, such as the mail client, and reports nothing (#368). */
+const PAGE_SCHEMES = new Set(["http:", "https:", "file:", "data:", "about:", "blob:"]);
+
 /** Add a scheme to a URL typed without one, as playwright-cli does:
  *  `example.com` → `https://example.com`, `localhost:3000/x` →
  *  `http://localhost:3000/x`. A URL has no scheme when `new URL()` rejects it,
  *  or when it starts with `host:port`, which `new URL()` would read as a
- *  scheme (WebKit then times out on `localhost:3000`). Any URL with a real
- *  scheme passes through unchanged. Unlike playwright-cli, `127.0.0.1` gets
+ *  scheme (WebKit then times out on `localhost:3000`). Any URL with one of
+ *  PAGE_SCHEMES passes through unchanged; another scheme is refused. Unlike playwright-cli, `127.0.0.1` gets
  *  `http://`: its `https://` only fails. */
-function normalizeUrl(url: string): string {
-  if (!url || (URL.canParse(url) && !startsWithHostPort(url))) return url;
+export function normalizeUrl(url: string): string {
+  if (!url) return url;
+  const scheme = startsWithHostPort(url) ? undefined : URL.parse(url)?.protocol;
+  if (scheme && !PAGE_SCHEMES.has(scheme)) {
+    throw new UserError(`usage: '${scheme}' addresses open no page; bowser opens http, https, file, data, about and blob`);
+  }
+  if (scheme) return url;
   let host = "";
   try {
     host = new URL(`http://${url}`).hostname;
@@ -124,21 +133,22 @@ export async function cmdGoto(ctx: CommandContext, typed: string): Promise<strin
   });
 }
 
-const WAIT_FOR_USAGE = "usage: bowser wait-for --url <part> or bowser wait-for --text <text>";
+const WAIT_FOR_USAGE = "usage: bowser wait-for --url <part>, --text <text> or --text-gone <text>, one of them";
 
-/** Wait until the page's URL or its visible text contains a value (#114). */
-export async function cmdWaitFor(ctx: CommandContext, opts: { url?: string; text?: string }): Promise<string> {
-  if ((opts.url === undefined) === (opts.text === undefined)) throw new UserError(WAIT_FOR_USAGE);
-  const kind = opts.url !== undefined ? "url" : "text";
-  const value = (opts.url ?? opts.text)!;
+/** Wait until the page's URL or its visible text contains a value (#114), or the text no longer does. */
+export async function cmdWaitFor(ctx: CommandContext, opts: { url?: string; text?: string; textGone?: string }): Promise<string> {
+  if ([opts.url, opts.text, opts.textGone].filter((v) => v !== undefined).length !== 1) throw new UserError(WAIT_FOR_USAGE);
+  const kind = opts.url !== undefined ? "url" : opts.text !== undefined ? "text" : "text-gone";
+  const value = (opts.url ?? opts.text ?? opts.textGone)!;
   if (!value) throw new UserError(WAIT_FOR_USAGE);
   const prev = (await loadState(ctx.session)) ?? emptyState(ctx.session);
   const started = Date.now();
   return withPageClient(ctx, async (c) => {
     const { met, url, title } = await c.request("waitFor", [kind, value]);
     if (!met) {
-      const what = kind === "url" ? `URL containing '${value}'` : `text ${JSON.stringify(value)}`;
-      throw new Error(`wait-for: no ${what} after ${Date.now() - started}ms; the page is at ${url}`);
+      const text = JSON.stringify(value);
+      const what = { url: `no URL containing '${value}'`, text: `no text ${text}`, "text-gone": `text ${text} still there` }[kind];
+      throw new Error(`wait-for: ${what} after ${Date.now() - started}ms; the page is at ${url}`);
     }
     await syncState(prev, { url, title });
     return replyPage(ctx, c, { ok: true, url }, url);
@@ -192,11 +202,11 @@ async function readPidFile(path: string): Promise<number | null> {
 }
 
 /** Poll until `pid` is gone, up to the grace period, and report whether it went. */
-async function waitGone(proc: ProcessOps, pid: number): Promise<boolean> {
-  const deadline = Date.now() + proc.graceMs;
-  while (Date.now() < deadline) {
+async function waitGone(proc: ProcessOps, pid: number, clock: Clock = REAL_CLOCK): Promise<boolean> {
+  const deadline = clock.now() + proc.graceMs;
+  while (clock.now() < deadline) {
     if (!proc.alive(pid)) return true;
-    await Bun.sleep(25);
+    await sleep(25, clock);
   }
   return !proc.alive(pid);
 }
@@ -239,7 +249,7 @@ export async function stopDaemon(
   } catch {}
 
   let ended = false;
-  if (pid !== null && !(await waitGone(proc, pid))) {
+  if (pid !== null && !(await waitGone(proc, pid, ctx.clock))) {
     // Still running after being asked to stop, or never reachable to ask.
     if (!(await proc.ours(pid, session))) {
       // Either the number was reused and our daemon is long gone, or the
@@ -254,7 +264,7 @@ export async function stopDaemon(
     }
     proc.term(pid);
     ended = true;
-    if (!(await waitGone(proc, pid))) {
+    if (!(await waitGone(proc, pid, ctx.clock))) {
       throw new Error(`close: daemon for session '${session}' (pid ${pid}) is still running`);
     }
   }
@@ -272,7 +282,7 @@ export async function closeOne(ctx: CommandContext, session: string, proc: Proce
  *  name never opened, or a directory a refused start left (ET-28). */
 async function closeSession(ctx: CommandContext, session: string, proc: ProcessOps, claim = claimSession): Promise<{ text: string; open: boolean }> {
   // An upgrade restart holds the lock from its stop to its open (ET-32).
-  const locked = await claimRestartLock(session, claim);
+  const locked = await claimRestartLock(session, claim, ctx.clock);
   try {
     return await closeLocked(ctx, session, proc, locked);
   } finally {
@@ -438,13 +448,14 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "wait-for",
-    summary: "Wait until the page URL or its visible text contains a value",
+    summary: "Wait until the page URL or its visible text contains a value, or until a text is gone",
     positional: [],
     flags: [
       { name: "url", kind: "string" },
       { name: "text", kind: "string" },
+      { name: "text-gone", kind: "string" },
     ],
-    run: (ctx, a) => cmdWaitFor(ctx, { url: str(a.flags, "url"), text: str(a.flags, "text") }),
+    run: (ctx, a) => cmdWaitFor(ctx, { url: str(a.flags, "url"), text: str(a.flags, "text"), textGone: str(a.flags, "text-gone") }),
   },
   {
     name: "close",

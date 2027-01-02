@@ -30,11 +30,11 @@ import {
   cmdSessionStorageSet,
 } from "../src/commands/web-storage.ts";
 import { ensureSessionDir, maxSessionNameLength, saveState, loadState, sessionDir, sessionsRoot } from "../src/state.ts";
-import { daemonPids, killDaemons, waitFor } from "./helpers/daemons.ts";
+import { holdSession, killDaemons } from "./helpers/daemons.ts";
 import { longHome } from "./helpers/long-home.ts";
 import { fakeClient } from "./helpers/fake-client.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
-import { fillScript, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
+import { fillScript, opensColorPicker, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
 import { UserError } from "../src/errors.ts";
 import { usageOf } from "../src/cli/help.ts";
 
@@ -497,8 +497,7 @@ describe("URL normalization in open and goto", () => {
     ["about:blank", "about:blank"],
     ["data:text/html,<p>hi</p>", "data:text/html,<p>hi</p>"],
     ["file:///tmp/x.html", "file:///tmp/x.html"],
-    ["mailto:someone@example.com", "mailto:someone@example.com"],
-    ["tel:5551234", "tel:5551234"],
+    ["blob:https://example.com/abc", "blob:https://example.com/abc"],
   ];
   for (const cmd of ["open", "goto"] as const) {
     for (const [typed, sent] of table) {
@@ -507,6 +506,32 @@ describe("URL normalization in open and goto", () => {
         const out = await run(["-s", session, cmd, typed], { connect: async () => c });
         expect(c.calls.filter(([op]) => op === "navigate")).toEqual([["navigate", [sent]]]);
         expect(out).toContain(sent);
+      });
+    }
+  }
+});
+
+// #368: WebKit starts the app registered for such a scheme and never answers the navigation.
+describe("a URL that opens no page is refused before any browser starts", () => {
+  const refused: Array<[string, string]> = [
+    ["mailto:someone@example.com", "mailto:"],
+    [" MAILTO:someone@example.com", "mailto:"],
+    ["tel:5551234", "tel:"],
+    ["zoommtg://zoom.us/join", "zoommtg:"],
+    ["javascript:void 0", "javascript:"],
+  ];
+  for (const cmd of ["open", "goto", "markdown"]) {
+    for (const [typed, scheme] of refused) {
+      test(`${cmd} ${typed}`, async () => {
+        let connected = false;
+        const connect = async () => {
+          connected = true;
+          return fakeClient({});
+        };
+        const err = await run(["-s", cmd === "markdown" ? "default" : session, cmd, typed], { connect }).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(UserError);
+        expect((err as Error).message).toBe(`usage: '${scheme}' addresses open no page; bowser opens http, https, file, data, about and blob`);
+        expect(connected).toBe(false);
       });
     }
   }
@@ -1009,12 +1034,7 @@ describe("list", () => {
     beforeEach(async () => {
       await seedSessions();
       await ensureSessionDir(mute);
-      holder = Bun.spawn([process.execPath, "-e", "setInterval(()=>{},1e9)", "/x/src/daemon/main.ts", mute], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      });
-      await waitFor(async () => (await daemonPids(mute)).includes(holder!.pid));
+      holder = await holdSession(mute);
       await Bun.write(pidPath(mute), String(holder.pid));
     });
     afterEach(async () => {
@@ -1164,7 +1184,7 @@ describe("fill", () => {
     const c = fakeClient({ evaluate: resolving({ e2: "input" }) });
     await cmdFill({ ...ctx(), connect: async () => c }, "e2", "hi");
     const ops = c.calls.map((cl) => cl[0]);
-    expect(ops).toEqual(["resolve", "click", "evaluate", "type"]);
+    expect(ops).toEqual(["resolve", "evaluate", "click", "evaluate", "type"]);
   });
 
   // F13, F14: the page script fill already sends reports what it found; the
@@ -1196,7 +1216,7 @@ describe("fill", () => {
       const { err, ops } = await fillWith({ outcome: why, type: "text" });
       expect(err?.message).toBe(`ref 'e2' is not an editable element (${why})`);
       expect(reportFailure(err).code).toBe(1);
-      expect(ops).toEqual(["resolve", "click", "evaluate"]);
+      expect(ops).toEqual(["resolve", "evaluate", "click", "evaluate"]);
     });
   }
 
@@ -1218,7 +1238,23 @@ describe("fill", () => {
   test("a value the page set itself is not typed again", async () => {
     const { out, ops } = await fillWith({ outcome: "set", type: "date" }, "2024-01-02");
     expect(out).toBe('filled e2 (textbox "Email")');
-    expect(ops).toEqual(["resolve", "click", "evaluate"]);
+    expect(ops).toEqual(["resolve", "evaluate", "click", "evaluate"]);
+  });
+
+  test("a color input is hovered, which waits for it as a click does, not clicked: that opens the macOS colour picker (#378)", async () => {
+    await saveState({
+      name: session,
+      url: "https://x",
+      title: "X",
+      refs: [{ id: "e2", role: "textbox", name: "Colour", tag: "input" }],
+      doc: "d1",
+      updatedAt: Date.now(),
+    });
+    const answer = answering({ outcome: "set", type: "color" });
+    const c = fakeClient({ evaluate: (expr) => (expr === opensColorPicker("input") ? true : answer(expr)) });
+    expect(await cmdFill({ ...ctx(), connect: async () => c }, "e2", "#00ff00")).toBe('filled e2 (textbox "Colour")');
+    expect(c.calls.map((cl) => cl[0])).toEqual(["resolve", "evaluate", "hover", "evaluate"]);
+    expect(c.calls[2]).toEqual(["hover", ["input", "d1"]]);
   });
 
   test("the page script carries the text, and its failure does not echo it", async () => {
@@ -1234,6 +1270,7 @@ describe("fill", () => {
     const c = fakeClient({
       evaluate: (expr) => {
         if (resolvedId(expr) === "e2") return resolve(expr);
+        if (expr === opensColorPicker("input")) return false;
         throw new Error(`evaluate failed: ${expr}`);
       },
     });
@@ -2860,12 +2897,103 @@ describe("markdown --link-text (#134)", () => {
   });
 });
 
-describe("wait-for (#114)", () => {
-  const USAGE = "usage: bowser wait-for --url <part> or bowser wait-for --text <text>";
+describe("markdown <url>", () => {
+  const page = (markdown: string) => ({ markdown, source: "converted", url: "https://example.com/a", title: "A" });
+  const at = { state: () => ({ url: "https://example.com/a", title: "A" }) };
 
-  test("both flags, neither, or an empty value is a usage error, with no request", async () => {
+  test("opens the URL, a scheme added, and saves no session", async () => {
+    const c = fakeClient({ ...at, evaluate: () => page("# Read") });
+    const session = "default";
+    await rm(sessionDir(session), { recursive: true, force: true });
+    expect(await cmdMarkdown({ session, json: false, connect: async () => c }, "example.com/a")).toBe("# Read");
+    expect(c.calls[0]).toEqual(["navigate", ["https://example.com/a"]]);
+    expect(existsSync(sessionDir(session))).toBe(false);
+  });
+
+  test("a page still empty after load is read until its text stops changing", async () => {
+    const reads = ["", "Loading", "# Done", "# Done", "# Too late"];
+    const c = fakeClient({ ...at, evaluate: () => page(reads.shift()!) });
+    expect(await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a")).toBe("# Done");
+    expect(reads).toEqual(["# Too late"]);
+  });
+
+  test("a transcript that failed to load is not read again, at once or after an empty read", async () => {
+    const failed = { ...page(""), source: "transcript", failed: true };
+    for (const before of [[], [page("")]]) {
+      const reads = [...before, failed, page("# Read again")];
+      const c = fakeClient({ ...at, evaluate: () => reads.shift()! });
+      const read = cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      await expect(read).rejects.toThrow("markdown: the transcript of https://example.com/a did not load within 5000ms");
+      expect(reads).toEqual([page("# Read again")]);
+    }
+  });
+
+  describe("under a short budget", () => {
+    let budget: string | undefined;
+    beforeEach(() => {
+      budget = process.env.BOWSER_OP_TIMEOUT_MS;
+    });
+    afterEach(() => {
+      if (budget === undefined) delete process.env.BOWSER_OP_TIMEOUT_MS;
+      else process.env.BOWSER_OP_TIMEOUT_MS = budget;
+    });
+
+    test.each([
+      ["half of what opening it left", "1000", 2, 300],
+      ["over at once when opening it left nothing", "300", 1, 1],
+      ["5 s without a budget", "0", 5000, 5000],
+    ])("the wait for the page's own Markdown is %s", async (_, ms, least, most) => {
+      process.env.BOWSER_OP_TIMEOUT_MS = ms;
+      const waits: number[] = [];
+      const c = fakeClient({
+        ...at,
+        navigate: () => Bun.sleep(400),
+        evaluate: (script: string) => {
+          waits.push(Number(/AbortSignal\.timeout\((\d+)\)/.exec(script)?.[1]));
+          return page("# Read");
+        },
+      });
+      await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      expect(waits).toHaveLength(1);
+      expect(waits[0]).toBeGreaterThanOrEqual(least);
+      expect(waits[0]).toBeLessThanOrEqual(most);
+    });
+
+    test("a page that stays empty is reported before the budget ends", async () => {
+      process.env.BOWSER_OP_TIMEOUT_MS = "500";
+      let lastRead = 0;
+      const start = Date.now();
+      const c = fakeClient({
+        ...at,
+        evaluate: () => {
+          lastRead = Date.now() - start;
+          return page("");
+        },
+      });
+      const out = await cmdMarkdown({ session: "default", json: false, connect: async () => c }, "https://example.com/a");
+      expect(out).toBe('markdown: the page has no text ("A", https://example.com/a)');
+      expect(lastRead).toBeGreaterThan(200);
+      expect(lastRead).toBeLessThan(450);
+    });
+  });
+
+  test("with -s it is refused, since the page would lack that session's logins", async () => {
     const c = fakeClient({});
-    for (const opts of [{}, { url: "/a", text: "b" }, { url: "" }, { text: "" }]) {
+    const err = await cmdMarkdown({ session: "app", json: false, connect: async () => c }, "https://example.com").catch((e: unknown) => e);
+    expect(reportFailure(err)).toEqual({
+      stderr: "bowser: usage: markdown <url> uses no session; to read it in 'app', run 'bowser -s=app goto <url>', then 'bowser -s=app markdown'",
+      code: 1,
+    });
+    expect(c.calls).toEqual([]);
+  });
+});
+
+describe("wait-for (#114)", () => {
+  const USAGE = "usage: bowser wait-for --url <part>, --text <text> or --text-gone <text>, one of them";
+
+  test("two flags, none, or an empty value is a usage error, with no request", async () => {
+    const c = fakeClient({});
+    for (const opts of [{}, { url: "/a", text: "b" }, { text: "b", textGone: "b" }, { url: "" }, { text: "" }, { textGone: "" }]) {
       const err = await cmdWaitFor({ ...ctx(), connect: async () => c }, opts).then(
         () => undefined,
         (e: unknown) => e,
@@ -2891,6 +3019,14 @@ describe("wait-for (#114)", () => {
     const m = (err as Error).message.match(/^wait-for: no text "it's \\"done\\"" after (\d+)ms; the page is at https:\/\/x\/home$/);
     expect(Number(m?.[1])).toBeGreaterThanOrEqual(200);
     expect(Number(m?.[1])).toBeLessThan(10_000);
+  });
+
+  test("--text-gone sends its own check, and a text that stayed is named with the wait and the page", async () => {
+    const c = fakeClient({ waitFor: () => ({ met: false, url: "https://x/home", title: "Home" }) });
+    const err = await run(["wait-for", "--text-gone", "Loading…", "-s", session], { connect: async () => c }).catch((e: unknown) => e);
+    expect(c.calls).toContainEqual(["waitFor", ["text-gone", "Loading…"]]);
+    expect(err).not.toBeInstanceOf(UserError);
+    expect((err as Error).message).toMatch(/^wait-for: text "Loading…" still there after \d+ms; the page is at https:\/\/x\/home$/);
   });
 
   test("a check that held prints the URL and saves the page to the session state", async () => {

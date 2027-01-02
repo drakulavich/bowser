@@ -8,7 +8,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A push to main must not cancel the one before: it may skip e2e, and the earlier change would go untested.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 # bowser drives WebKit through Bun.WebView, which exists only on macOS, so
@@ -24,10 +25,16 @@ jobs:
       id-token: write # GitHub OIDC for Flakiness.io
       pull-requests: write
       checks: write
+    outputs:
+      e2e: ${{ steps.scope.outputs.e2e }}
     steps:
       - uses: drakulavich/bite-the-diff@v1.2.1
         if: github.event_name == 'pull_request'
       - uses: actions/checkout@v7.0.1
+      - id: scope
+        run: .github/scripts/e2e-scope.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version-file: .bun-version
@@ -42,7 +49,7 @@ jobs:
         run: bun scripts/upload-flakiness.ts unit.xml bun Laputa/bowser
 
   e2e-webkit:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && needs.unit.outputs.e2e != 'false' }}
     name: e2e (WebKit, macOS)
     runs-on: macos-latest
     needs: unit
@@ -59,11 +66,20 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: E2E on WebKit
         # e2e-compat skips here: the runner has no playwright-cli.
-        run: bun test tests/e2e --reporter=junit --reporter-outfile=e2e.xml
+        run: bun test tests/e2e --parallel=3 --path-ignore-patterns='tests/e2e-{hangs,known-state,session-gate}.test.ts' --reporter=junit --reporter-outfile=e2e.xml
+      - name: E2E on WebKit, one file at a time
+        # hangs and known-state hold commands to budgets that a busy runner overruns; session-gate stops
+        # a process (SIGSTOP), and the SIGHUP that follows kills a --parallel worker.
+        if: ${{ !cancelled() }}
+        run: bun test tests/e2e-hangs tests/e2e-known-state tests/e2e-session-gate --reporter=junit --reporter-outfile=e2e-serial.xml
       - name: Upload to Flakiness.io
         if: always()
         continue-on-error: true
         run: bun scripts/upload-flakiness.ts e2e.xml bun Laputa/bowser
+      - name: Upload the rest to Flakiness.io
+        if: always()
+        continue-on-error: true
+        run: bun scripts/upload-flakiness.ts e2e-serial.xml bun Laputa/bowser
       - name: E2E - the npm package, installed
         # Runs what a user installs: `npm pack`, then `npm i -g` into a temp
         # prefix, then that prefix's bin/bowser. This covers the `files` list (a

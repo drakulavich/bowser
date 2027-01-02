@@ -6,7 +6,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import pkg from "../../package.json";
 import { opTimeoutMs } from "../budget.ts";
-import { withTimeout } from "../serialize.ts";
+import { REAL_CLOCK, sleep, withTimeout, type Clock } from "../serialize.ts";
 import { isAlive, isOurDaemon } from "./pidfile.ts";
 import { lineReader } from "../socket-lines.ts";
 import { flushSocket, socketWriteAll } from "../socket-write.ts";
@@ -33,7 +33,7 @@ export class DaemonClient implements DaemonConnection {
   private sock: Awaited<ReturnType<typeof Bun.connect>> | undefined;
   private nextId = 1;
   private pending = new Map<number, { resolve: (result: unknown) => void; reject: (err: Error) => void }>();
-  private closed = false;
+  closed = false;
   private notAnswering = false;
   private reported: DialogReport[] = [];
   private report = false;
@@ -45,6 +45,7 @@ export class DaemonClient implements DaemonConnection {
     /** The command the user ran, sent with each request so a timeout can
      *  name it (F21). */
     private readonly command?: string,
+    private readonly clock: Clock = REAL_CLOCK,
   ) {}
 
   private get closedMessage(): string {
@@ -114,7 +115,7 @@ export class DaemonClient implements DaemonConnection {
     if (this.closed) return Promise.reject(this.notAnswering ? new DaemonNotAnswering(this.session) : new Error(this.closedMessage));
     const id = this.nextId++;
     const budget = opTimeoutMs();
-    if (op !== "ping") this.start ??= Date.now();
+    if (op !== "ping") this.start ??= this.clock.now();
     const timed = budget > 0 && this.start !== undefined;
     const line =
       JSON.stringify({
@@ -123,18 +124,18 @@ export class DaemonClient implements DaemonConnection {
         args,
         ...(this.report ? { report: true } : {}),
         ...(this.command ? { cmd: this.command } : {}),
-        ...(timed ? { budgetMs: budget - (Date.now() - this.start!), budgetTotalMs: budget } : {}),
+        ...(timed ? { budgetMs: budget - (this.clock.now() - this.start!), budgetTotalMs: budget } : {}),
       }) + "\n";
     return new Promise((resolve, reject) => {
       // Cleared on every settle: a pending timer keeps the CLI alive after it printed.
-      const timer = timed ? setTimeout(() => this.giveUp(), this.start! + budget + CLIENT_MARGIN_MS - Date.now()) : undefined;
+      const timer = timed ? this.clock.setTimeout(() => this.giveUp(), this.start! + budget + CLIENT_MARGIN_MS - this.clock.now()) : undefined;
       this.pending.set(id, {
         resolve: (result) => {
-          clearTimeout(timer);
+          this.clock.clearTimeout(timer);
           resolve(result);
         },
         reject: (err) => {
-          clearTimeout(timer);
+          this.clock.clearTimeout(timer);
           reject(err);
         },
       });
@@ -162,7 +163,7 @@ export class DaemonClient implements DaemonConnection {
  *  on the daemon's urgent lane, so even a busy one replies immediately. */
 export const HEALTH_PING_MS = 1000;
 
-const CLIENT_MARGIN_MS = 2000;
+export const CLIENT_MARGIN_MS = 2000;
 
 /** How a command reaches its daemon. `spawn: false` refuses to start one;
  *  `profile` is the persistent store a daemon spawned now opens with (a
@@ -188,6 +189,8 @@ export interface ConnectOptions {
   daemonBudgetMs?: number | null;
   /** The bowser version installed on disk now; a test fakes it. */
   installedVersion?: () => Promise<string | undefined>;
+  /** The real clock unless a test fakes it. */
+  clock?: Clock;
 }
 
 /** A daemon whose socket accepted the connection and never answered the
@@ -324,6 +327,13 @@ function unsupportedBun(runtime: BunRuntime): string | undefined {
   return `bowser requires Bun ${floor} (found ${runtime.version})`;
 }
 
+/** The one check that a browser can run here: macOS, and a Bun with WebView. */
+export function assertCanBrowse(opts: Pick<ConnectOptions, "platform" | "runtime"> = {}): void {
+  if ((opts.platform ?? process.platform) !== "darwin") throw new UserError(REQUIRES_MACOS);
+  const bunError = unsupportedBun(opts.runtime ?? { version: Bun.version, webView: typeof Bun.WebView === "function" });
+  if (bunError) throw new UserError(bunError);
+}
+
 /** The environment variable that carries the profile to a spawned daemon.
  *  Env rather than argv: `looksLikeOurDaemon` identifies a daemon by its last
  *  two argv words. */
@@ -332,7 +342,8 @@ export const DAEMON_PROFILE_ENV = "BOWSER_DAEMON_PROFILE";
 /** Connect to a session's daemon, or spawn one if it isn't running. */
 export async function connectOrSpawn(session: string, opts: ConnectOptions = {}): Promise<DaemonClient> {
   const sock = socketPath(session);
-  const client = new DaemonClient(sock, session, opts.command);
+  const clock = opts.clock ?? REAL_CLOCK;
+  const client = new DaemonClient(sock, session, opts.command, clock);
   let connected = false;
   let answer: unknown;
   try {
@@ -342,8 +353,10 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // answers — stopped, or blocked in a syscall — would otherwise hang every
     // caller forever, `list` included. Treating it as unreachable is what the
     // callers already know how to handle.
-    answer = await withTimeout(client.request("ping"), HEALTH_PING_MS, "ping");
+    answer = await withTimeout(client.request("ping"), HEALTH_PING_MS, "ping", clock);
   } catch {
+    // Read before close() sets it. A daemon that hung up is exiting, not stuck; `open` still must not spawn beside its restart (#378).
+    const hungUp = client.closed;
     // Close before falling through: a connected socket that is never closed
     // keeps the process alive after the command has printed its answer.
     client.close();
@@ -352,7 +365,7 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // would leave two browser processes for one session, while the old one
     // would no longer be addressable by its pidfile. Reported before the
     // spawn: false case, so `close` can tell it from a stale socket (F3).
-    if (connected) throw new DaemonNotAnswering(session);
+    if (connected && (!hungUp || opts.reopen)) throw new DaemonNotAnswering(session);
     if (opts.spawn === false) throw new NoDaemon(session);
     // A daemon ran here (it left state.json) and none answers now: its
     // browser exited. Only `open` may start another; `close` never spawns.
@@ -361,25 +374,22 @@ export async function connectOrSpawn(session: string, opts: ConnectOptions = {})
     // Before the spawn guards: a daemon under a name too long for this HOME
     // would die claiming its pidfile, seen only as "did not start in time" (F35).
     checkNewSessionName(session);
-    // The one platform check. The daemon opens its WebView before it opens its
-    // socket, so off macOS it would die unseen, and the caller would get only
-    // the "did not start in time" timeout below. Refuse with the real reason.
-    if ((opts.platform ?? process.platform) !== "darwin") throw new UserError(REQUIRES_MACOS);
-    // The Bun guard, for the same reason: the daemon would die unseen.
-    const bunError = unsupportedBun(opts.runtime ?? { version: Bun.version, webView: typeof Bun.WebView === "function" });
-    if (bunError) throw new UserError(bunError);
+    // The daemon opens its WebView before it opens its socket, so where none
+    // can run it would die unseen, and the caller would get only the "did not
+    // start in time" timeout below. Refuse with the real reason.
+    assertCanBrowse(opts);
     await spawnDaemon(session, opts.profile, opts.daemonBudgetMs);
     // Poll until the socket is listening.
-    const start = Date.now();
-    while (Date.now() - start < 5000) {
-      const c = new DaemonClient(sock, session, opts.command);
+    const start = clock.now();
+    while (clock.now() - start < 5000) {
+      const c = new DaemonClient(sock, session, opts.command, clock);
       let reply: unknown;
       try {
         await c.connect();
-        reply = await withTimeout(c.request("ping"), HEALTH_PING_MS, "ping");
+        reply = await withTimeout(c.request("ping"), HEALTH_PING_MS, "ping", clock);
       } catch {
         c.close();
-        await Bun.sleep(50);
+        await sleep(50, clock);
         continue;
       }
       return checked(c, session, reply, opts);

@@ -7,6 +7,30 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **The actions take `getByRole('button', { name: 'Save' })` in place of a ref.** To press a button whose name it
+  knew, an agent took a snapshot and piped it through `grep`, which takes the first match and does not say there
+  were two. `click`, `fill`, `hover`, `check`, `uncheck` and `select` now find it themselves, and two matches fail
+  and list both refs. (#382)
+
+### Fixed
+
+- **`fill` on a color input no longer opens the macOS colour picker.** `fill` clicked the input first; the picker
+  took 2 s or more to open on a slow machine, and nothing closed it. Now the input is focused and gets its
+  value. (#378)
+- **A command that meets a session in the middle of its upgrade restart waits for it.** One that connected just
+  as the old daemon exited said `daemon for session … did not answer` and exited 2. Now a daemon that hangs up
+  counts as gone, and the command waits for the restart. (#378)
+
+## [0.16.0] — 2026-12-28
+
+### Added
+
+- **`wait-for --text-gone <text>` waits until a text such as `Loading…` is gone.** After a click whose
+  result an agent cannot know, `--text` had nothing to wait for, so agents polled `snapshot` with
+  `sleep`. The skill now puts the wait where they wrote the `sleep`.
+- **`markdown <url>` reads a page without a session.** Reading one page took `open`, `markdown` and
+  `close`, and agents left out the `close`, so browsers stayed running for days. Now the browser belongs
+  to the command and ends with it, even when the command is killed.
 - **`snapshot` marks a ref another element covers with `[covered]`.** Under a full-page layer, such
   as an Akamai challenge iframe over a login form, the snapshot looked the same as the uncovered page,
   so an agent kept acting on controls it could not reach. Now each in-view ref whose centre is under
@@ -16,10 +40,23 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **`wait-for` and `select` always say what they waited for when the budget runs out.** On a slow page the plain
+  `timed out after …` could come instead of `no text "x"` or `has no option "x"`. (#317, #376)
+- **After a `goto` of a page that never finishes parsing times out, the session goes on.** A script that never
+  answers, or a body that stalls halfway, kept the `goto` running after its timeout, and the recovery reload
+  did not end it: every later command failed until `close`. Now the recovery stops the load, and the next
+  command runs about 2 s after the timeout, on what had loaded. (#363)
+- **`goto` and `open` to another `#fragment` of the open page answer at once.** WebKit reports no landing for
+  a move within a page, so the command waited out its whole 30 s budget and exited 2, and the recovery
+  reload then dropped the page's JavaScript state. Now the page moves as it does on a click on such a
+  link, and keeps its state. (#367)
 - **`markdown` right after an in-page navigation on YouTube reads the new video's transcript.** For about a
   second after a click to another video, the previous video's transcript panel stayed open, and
   `markdown` printed its text under the new video's title. Now it waits until the page names the new
   video. (#320)
+- **`goto`, `open` and `markdown <url>` refuse `mailto:` and other addresses that open no page.** macOS started
+  the app registered for the address, such as the mail client, while the command waited out its 30 s
+  budget. Now it fails at once, exit 1, and names the schemes bowser opens. (#368)
 - **An action's answer is no longer held past its timeout by the read of the dialog log after it.** On a slow
   page that read could queue behind one still running, so `select` with no matching option still answered
   `'select' timed out`. Now the read waits only until the deadline; dialogs it finds later are reported

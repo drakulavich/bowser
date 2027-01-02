@@ -34,3 +34,15 @@ export async function waitFor(check: () => Promise<boolean> | boolean, ms = 5000
   }
   return check();
 }
+
+/** A process `ps` shows as our live daemon of `session`. It exits when its stdin
+ *  closes, so it cannot outlive the test run, however that run ends. */
+export async function holdSession(session: string) {
+  const holder = Bun.spawn([process.execPath, "-e", "process.stdin.on('end', () => process.exit()).resume()", "/x/src/daemon/main.ts", session], {
+    stdin: "pipe",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  await waitFor(async () => (await daemonPids(session)).includes(holder.pid));
+  return holder;
+}

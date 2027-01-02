@@ -40,6 +40,23 @@ const CSS_PATH = String.raw`
     return 'html > ' + chain(el);
   }`;
 
+/** An expression for the element `selector` names, a cssPath or the user's own. WebKit matches a cssPath chain in time quadratic in the
+ *  siblings, so a chain is walked child by child; what the walk does not take or find goes to querySelector. */
+export function find(selector: string): string {
+  return String.raw`((selector) => {
+  let el = selector.startsWith('html > ') ? document.documentElement : null;
+  for (const step of el ? selector.slice(7).split(' > ') : []) {
+    const m = /^([a-z][a-z0-9-]*):nth-of-type\((\d+)\)$/.exec(step);
+    const seen = {};
+    let c = m && el.firstElementChild;
+    while (c && !(c.tagName.toLowerCase() === m[1] && (seen[c.tagName] = (seen[c.tagName] || 0) + 1) === Number(m[2]))) c = c.nextElementSibling;
+    if (!c) return document.querySelector(selector);
+    el = c;
+  }
+  return el ?? document.querySelector(selector);
+})(${JSON.stringify(selector)})`;
+}
+
 // The rule behind the snapshot's [disabled], inlined into ROLE_NAME so
 // `click`/`check`/`uncheck` refuse exactly what the snapshot marks (spec F20): a natively disabled control (a disabled
 // <fieldset> included, except in its first legend), or aria-disabled="true"
@@ -284,7 +301,20 @@ const ROLE_NAME = String.raw`
     }
     return out.length ? out : null;
   };
-  const fromLabels = (labels, o) => [...labels]
+  // el.labels searches the whole document on every read, so a page of n controls paid n searches.
+  let labelMap;
+  const labelsOf = (el) => {
+    if (!labelMap) {
+      labelMap = new Map();
+      for (const l of document.querySelectorAll('label')) {
+        const c = l.control;
+        if (labelMap.has(c)) labelMap.get(c).push(l);
+        else if (c) labelMap.set(c, [l]);
+      }
+    }
+    return labelMap.get(el) || [];
+  };
+  const fromLabels = (labels, o) => labels
     .map((l) => textAlt(l, { visited: o.visited, embedded: true, hiddenOk: nameHidden(l) }))
     .filter(Boolean).join(' ');
   const firstChildTagged = (el, tag) => {
@@ -343,19 +373,19 @@ const ROLE_NAME = String.raw`
       }
       if (tag === 'INPUT' && (el.type === 'file' || el.type === 'image')) {
         o.visited.add(el);
-        if (el.labels && el.labels.length && !o.labelledBy) return fromLabels(el.labels, o);
+        if (labelsOf(el).length && !o.labelledBy) return fromLabels(labelsOf(el), o);
         if (el.type === 'file') return 'Choose File';
         return (el.getAttribute('alt') || '').trim() ? el.getAttribute('alt') :
           (el.getAttribute('title') || '').trim() ? el.getAttribute('title') : 'Submit';
       }
       if (!labelledBy && (tag === 'BUTTON' || tag === 'OUTPUT')) {
         o.visited.add(el);
-        if (el.labels && el.labels.length) return fromLabels(el.labels, o);
+        if (labelsOf(el).length) return fromLabels(labelsOf(el), o);
         if (tag === 'OUTPUT') return el.getAttribute('title') || '';
       }
       if (!labelledBy && (tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'INPUT')) {
         o.visited.add(el);
-        if (el.labels && el.labels.length) return fromLabels(el.labels, o);
+        if (labelsOf(el).length) return fromLabels(labelsOf(el), o);
         const usePlaceholder = (tag === 'INPUT' && ['text', 'password', 'search', 'tel', 'email', 'url'].includes(el.type)) || tag === 'TEXTAREA';
         const title = el.getAttribute('title') || '';
         return !usePlaceholder || title ? title : (el.getAttribute('placeholder') || '');
@@ -485,7 +515,7 @@ export const SNAPSHOT_SCRIPT = String.raw`(() => {
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
     const top = document.elementFromPoint(x, y);
-    return !!top && !el.contains(top) && !top.contains(el) && !Array.prototype.some.call(el.labels || [], (l) => l.contains(top));
+    return !!top && !el.contains(top) && !top.contains(el) && !labelsOf(el).some((l) => l.contains(top));
   }
   const refs = [];
   function assignRef(n, el) {
@@ -811,6 +841,12 @@ export const MUTE_MEDIA = String.raw`(() => {
  *  Not performance.timeOrigin: one document's moved by 1 ms between reads in CI run 40854804772. */
 /** A document the page made non-extensible keeps no id: it reads "sealed", the same on every read (#248). */
 export const DOC_ID = `(() => { try { const k = Symbol.for('bowser.doc'); if (document[k] == null) document[k] = Math.random(); return document[k] ?? "sealed"; } catch { return "sealed"; } })()`;
+/** Read together: a page that lands between two reads would pair one document's id with the other's address. */
+export const OPEN_PAGE = `[${DOC_ID}, ${READ_URL}]`;
+/** Moves the document `doc` to `url`; true when it was still the one open. */
+export const moveScript = (url: string, doc: unknown): string => `${DOC_ID} === ${JSON.stringify(doc)} && (location.href = ${JSON.stringify(url)}, true)`;
+/** After a move within the page: a page its handler opened has another id, and no count of its own. */
+export const MOVED_PAGE = `[${DOC_ID}, ${NAV_COUNT}]`;
 export const LOAD_STATE = `[${DOC_ID}, document.readyState]`;
 /** One poll of the action wait (#267, #270), as PAGE_JSON text: `[doc, frame]` (`doc` is the ref store's, #111), plus `left, top, width, height, hit` when the target is visible as Playwright counts it; `hit` is false when the centre is out of view, and with `pointer` the poll then scrolls the target to the centre for the next one (#288).
  *  Synchronous: an evaluate that awaits a frame never settles once its page is in the back-forward cache. */
@@ -829,7 +865,7 @@ export function clickPollScript(selector: string, pointer: boolean): string {
     requestAnimationFrame(tick);
   }
   const doc = window[Symbol.for('bowser.aria-refs')]?.doc ?? null;
-  const el = document.querySelector(${JSON.stringify(selector)});
+  const el = ${find(selector)};
   if (!el) return [doc, c.f];
   const r = el.getBoundingClientRect();
   if (!(r.width > 0 && r.height > 0) || !el.checkVisibility() || getComputedStyle(el).visibility !== 'visible') return [doc, c.f];
@@ -847,7 +883,7 @@ export function armClickGuard(selector: string, doc: unknown, x: number, y: numb
   window[k]?.stop();
   delete window[k];
   if ((window[Symbol.for('bowser.aria-refs')]?.doc ?? null) !== ${JSON.stringify(doc)}) return false;
-  const el = document.querySelector(${JSON.stringify(selector)});
+  const el = ${find(selector)};
   const hit = document.elementFromPoint(${x}, ${y});
   if (!el || !hit || !el.contains(hit)) return false;
   const events = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
@@ -892,10 +928,16 @@ export const NAV_DESTINATION = "window[Symbol.for('bowser.nav')]?.url";
 export const TYPE_TARGET_MARK = `(() => { const el = document.activeElement; window[Symbol.for('bowser.typeTarget')] = el; return el?.isContentEditable === true; })()`;
 export const TYPE_TARGET_FOCUSED = `document.activeElement === window[Symbol.for('bowser.typeTarget')]`;
 
-/** wait-for's check (#114); the value goes in as JSON, never spliced as text. */
-export function waitForScript(kind: "url" | "text", value: string): string {
+/** wait-for's check and the page it was made on, in one read, as PAGE_JSON text (#114); the value goes in as JSON, never spliced as text. */
+export function waitForScript(kind: "url" | "text" | "text-gone", value: string): string {
   const needle = JSON.stringify(value);
-  return kind === "url" ? `location.href.includes(${needle})` : `(document.body?.innerText ?? '').includes(${needle})`;
+  // No body yet is a page still loading, not one whose text is gone.
+  const met = {
+    "text-gone": `document.body !== null && !document.body.innerText.includes(${needle})`,
+    url: `location.href.includes(${needle})`,
+    text: `(document.body?.innerText ?? '').includes(${needle})`,
+  }[kind];
+  return `${PAGE_JSON}({ met: ${met}, url: location.href, title: document.title })`;
 }
 
 // A raw key event (pressKey in browser.ts) has keyCode 65 whatever its key
@@ -948,7 +990,7 @@ const docGuard = (doc: string | undefined, refused = "{ gone: true }"): string =
 export function hoverScript(selector: string, doc?: string): string {
   return `(() => {
         ${docGuard(doc)}
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const el = ${find(selector)};
         if (!el) throw new Error('hover: element not found');
         const r = el.getBoundingClientRect();
         const x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -992,7 +1034,7 @@ export function hoverRead(last: boolean): string {
 export function selectScript(selector: string, value: string, doc?: string): string {
   return `(() => {
         ${docGuard(doc)}
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const el = ${find(selector)};
         if (!el) throw new Error('select: element not found');
         const want = ${JSON.stringify(value)};
         const opt = Array.from(el.options).find((o) => o.value === want || o.label === want);
@@ -1001,6 +1043,15 @@ export function selectScript(selector: string, value: string, doc?: string): str
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return true;
+      })()`;
+}
+
+/** Whether selectScript would find its option, changing nothing. True with no element or one that is no select: selectScript names that failure. */
+export function hasOptionScript(selector: string, value: string): string {
+  return `(() => {
+        const el = ${find(selector)};
+        const want = ${JSON.stringify(value)};
+        return !el?.options || Array.from(el.options).some((o) => o.value === want || o.label === want);
       })()`;
 }
 
@@ -1015,7 +1066,7 @@ export function selectScript(selector: string, value: string, doc?: string): str
 export function setCheckedScript(selector: string, checked: boolean, doc?: string): string {
   return `(() => {
         ${docGuard(doc)}
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const el = ${find(selector)};
         if (!el) throw new Error('check: element not found');
         const input = el instanceof HTMLInputElement;
         const aria = () => el.getAttribute('aria-checked');
@@ -1034,11 +1085,14 @@ export function setCheckedScript(selector: string, checked: boolean, doc?: strin
  *  native type enters nothing into them. */
 const FILL_SET_TYPES = ["date", "time", "datetime-local", "month", "week", "color"];
 
+/** A click on a color input opens the macOS colour picker, and nothing closes it (#378). */
+export const opensColorPicker = (selector: string): string => `${find(selector)}?.type === 'color'`;
+
 /** What `fillScript` found: `type` means the caller types the text now;
  *  `set` means the page took it; the rest are refusals, value untouched. */
 export type FillOutcome = "type" | "set" | "disabled" | "readonly" | "nan" | "rejected" | "gone";
 
-/** Readies the element `fill` has just clicked, and answers
+/** Readies the element `fill` has just clicked (a color input is focused here instead), and answers
  *  `{ outcome: FillOutcome, type }` with the input's type (or ""):
  *  - a disabled (fieldset included) or read-only element is refused;
  *  - on type=number, text Number() reads as NaN is refused, as playwright does;
@@ -1050,7 +1104,7 @@ export type FillOutcome = "type" | "set" | "disabled" | "readonly" | "nan" | "re
  *    which editors that re-render from their own state (Lexical) apply too.
  *  The only value read is a date-like input's, never a password field's. */
 export function fillScript(selector: string, value: string, doc?: string): string {
-  return `(() => { ${docGuard(doc, "{ outcome: 'gone' }")} const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
+  return `(() => { ${docGuard(doc, "{ outcome: 'gone' }")} const el = ${find(selector)}; if (!el) return null;
     const type = el instanceof HTMLInputElement ? el.type : '';
     if (el.matches(':disabled')) return { outcome: 'disabled', type };
     if (el.readOnly === true) return { outcome: 'readonly', type };
@@ -1058,6 +1112,7 @@ export function fillScript(selector: string, value: string, doc?: string): strin
     if (type === 'number' && Number.isNaN(Number(text.trim()))) return { outcome: 'nan', type };
     if (${JSON.stringify(FILL_SET_TYPES)}.includes(type)) {
       const v = text.trim(), prev = el.value;
+      el.focus();
       el.value = v;
       if (el.value !== v) { el.value = prev; return { outcome: 'rejected', type }; }
       el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1347,10 +1402,7 @@ export function markdownScript(selector?: string, fetchMs?: number, linkText = f
     } catch {}
   }`
       : "";
-  const nodes =
-    selector === undefined
-      ? `(document.querySelector('main, [role=main]') || document.body).childNodes`
-      : `[document.querySelector(${JSON.stringify(selector)})]`;
+  const nodes = selector === undefined ? `(document.querySelector('main, [role=main]') || document.body).childNodes` : `[${find(selector)}]`;
   return String.raw`(async () => {
   const result = await (async () => {${own}
   const linkText = ${linkText};

@@ -2,11 +2,23 @@
 
 import { resolve } from "node:path";
 import { str } from "../cli/parser.ts";
-import { markdownScript, READ_VIEWPORT, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
+import { markdownScript, READ_VIEWPORT } from "../page-scripts.ts";
 import { screenshotFormat, type DaemonConnection } from "../daemon/protocol.ts";
-import { renderPage, renderTree, type SnapshotResult } from "../snapshot.ts";
-import { loadState, saveState } from "../state.ts";
-import { dialogsJson, liveSelector, loadRef, modalState, reply, replyPage, withClient, withPageClient, type CommandContext, type Command } from "./context.ts";
+import { renderPage, renderTree } from "../snapshot.ts";
+import {
+  dialogsJson,
+  liveSelector,
+  loadRef,
+  modalState,
+  reply,
+  replyPage,
+  takeSnapshot,
+  withClient,
+  withPageClient,
+  type CommandContext,
+  type Command,
+} from "./context.ts";
+import { assertNavigated, normalizeUrl } from "./navigation.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { UserError } from "../errors.ts";
 
@@ -22,16 +34,7 @@ export async function cmdSnapshot(ctx: CommandContext, opts: { filename?: string
   }
   const depth = Number(opts.depth ?? 0);
   return withPageClient(ctx, async (c) => {
-    const snap = (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
-    await saveState({
-      ...(await loadState(ctx.session)),
-      name: ctx.session,
-      url: snap.url,
-      title: snap.title,
-      refs: snap.refs,
-      doc: snap.doc,
-      updatedAt: Date.now(),
-    });
+    const snap = await takeSnapshot(ctx.session, c);
     // Dialogs the daemon answered since the last command that printed them
     // (a page timer's, say). Nothing is blocked, so the tree renders too.
     const withDialogs = dialogsJson(c);
@@ -53,30 +56,84 @@ export async function cmdSnapshot(ctx: CommandContext, opts: { filename?: string
  *  instead, at any budget: at budget 0 a source that never answers hung the
  *  session (ET-61, #154). */
 const ALTERNATE_MS = 5000;
+const SETTLE_MS = 500;
 
-export async function cmdMarkdown(ctx: CommandContext, ref?: string, opts: { filename?: string; linkText?: boolean } = {}): Promise<string> {
+interface MarkdownOptions {
+  filename?: string;
+  linkText?: boolean;
+}
+
+/** `target` is a ref, or a URL, told apart by the `.`, `:` or `/` no ref has. */
+export async function cmdMarkdown(ctx: CommandContext, target?: string, opts: MarkdownOptions = {}): Promise<string> {
   checkFilename(opts.filename);
-  const saved = ref === undefined ? undefined : await loadRef(ctx.session, ref);
+  if (target !== undefined && /[.:/]/.test(target)) return markdownOfUrl(ctx, normalizeUrl(target), opts);
+  const saved = target === undefined ? undefined : await loadRef(ctx.session, target);
   return withPageClient(ctx, async (c) => {
     const selector = saved && (await liveSelector(c, saved.target, { doc: saved.doc, scroll: false }));
-    const budget = opTimeoutMs();
-    const fetchMs = Math.min(ALTERNATE_MS, budget ? Math.floor(budget / 2) : ALTERNATE_MS);
-    const { markdown, source, url, title, failed } = (await c.request("evaluate", [markdownScript(selector, fetchMs, opts.linkText)])) as {
-      markdown: string;
-      source: string;
-      url: string;
-      title: string;
-      failed?: boolean;
-    };
-    if (failed) throw new Error(`markdown: the transcript of ${url} did not load within ${fetchMs}ms`);
-    const empty = `markdown: ${ref === undefined ? "the page" : `ref '${ref}'`} has no text (${JSON.stringify(title)}, ${url})`;
-    if (opts.filename) {
-      const abs = resolve(opts.filename);
-      await Bun.write(abs, markdown + "\n");
-      return replyPage(ctx, c, { ok: true, filename: abs, source, url, title }, markdown ? `wrote ${abs}` : `${empty}\nwrote ${abs}`);
-    }
-    return replyPage(ctx, c, { markdown, source, url, title }, markdown || empty);
+    return replyMarkdown(ctx, c, await readMarkdown(c, opts, sourceMs(deadline()), selector), opts, target);
   });
+}
+
+/** Read a URL in a browser that lives only for this command, so no session is left open. */
+async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOptions): Promise<string> {
+  if (ctx.session !== "default") {
+    const s = `bowser -s=${ctx.session}`;
+    throw new UserError(`usage: markdown <url> uses no session; to read it in '${ctx.session}', run '${s} goto <url>', then '${s} markdown'`);
+  }
+  // Opening the page and every read of it share the command's one budget.
+  const end = deadline();
+  const connect = ctx.connect ?? (async () => (await import("../daemon/own-browser.ts")).openOwnBrowser(ctx.command));
+  return withPageClient({ ...ctx, connect, notices: undefined }, async (c) => {
+    await c.request("navigate", [url]);
+    assertNavigated(url, (await c.request("state")).url);
+    let page = await readMarkdown(c, opts, sourceMs(end));
+    // Empty at `load`: the page renders later, piece by piece, and nobody can ask
+    // again, so read on until its text stops changing.
+    const until = Date.now() + sourceMs(end);
+    let settled = page.markdown !== "";
+    while (!settled && Date.now() < until) {
+      await Bun.sleep(Math.min(SETTLE_MS, until - Date.now()));
+      const next = await readMarkdown(c, opts, sourceMs(end));
+      settled = next.markdown !== "" && next.markdown === page.markdown;
+      page = next;
+    }
+    return replyMarkdown(ctx, c, page, opts);
+  });
+}
+
+/** When the command's budget ends; no budget never does. */
+function deadline(): number {
+  return Date.now() + (opTimeoutMs() || Infinity);
+}
+
+/** Half of the time left, so the page itself can still be read after it. */
+function sourceMs(end: number): number {
+  return Math.max(1, Math.min(ALTERNATE_MS, Math.floor((end - Date.now()) / 2)));
+}
+
+interface MarkdownPage {
+  markdown: string;
+  source: string;
+  url: string;
+  title: string;
+  failed?: boolean;
+}
+
+async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, ms: number, selector?: string): Promise<MarkdownPage> {
+  const page = (await c.request("evaluate", [markdownScript(selector, ms, opts.linkText)])) as MarkdownPage;
+  if (page.failed) throw new Error(`markdown: the transcript of ${page.url} did not load within ${ms}ms`);
+  return page;
+}
+
+async function replyMarkdown(ctx: CommandContext, c: DaemonConnection, page: MarkdownPage, opts: MarkdownOptions, ref?: string): Promise<string> {
+  const { markdown, source, url, title } = page;
+  const empty = `markdown: ${ref === undefined ? "the page" : `ref '${ref}'`} has no text (${JSON.stringify(title)}, ${url})`;
+  if (opts.filename) {
+    const abs = resolve(opts.filename);
+    await Bun.write(abs, markdown + "\n");
+    return replyPage(ctx, c, { ok: true, filename: abs, source, url, title }, markdown ? `wrote ${abs}` : `${empty}\nwrote ${abs}`);
+  }
+  return replyPage(ctx, c, { markdown, source, url, title }, markdown || empty);
 }
 
 /** Find a non-colliding path: returns `base` if free, else base-1, base-2, …
@@ -197,7 +254,7 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "markdown",
-    summary: "Print the page, or one ref's element, as Markdown to read it: far smaller than a snapshot, and without refs",
+    summary: "Print the page, one ref's element, or a URL given in its place (opened for this command alone, no session needed) as Markdown to read it",
     positional: [{ name: "ref", required: false }],
     flags: [
       { name: "filename", kind: "string" },

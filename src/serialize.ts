@@ -36,17 +36,35 @@ export function createSerializer(): Serializer {
   return Object.defineProperty(serialize, "running", { get: () => running }) as Serializer;
 }
 
+/** What bowser's own waits read the time from and wait on; a test passes one it moves by hand. */
+export interface Clock {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+export const REAL_CLOCK: Clock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
+
+export function sleep(ms: number, clock: Clock = REAL_CLOCK): Promise<void> {
+  return new Promise((r) => {
+    clock.setTimeout(r, ms);
+  });
+}
+
 /** Reject with a clear, labelled error if `p` does not settle within `ms`. */
-export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, label: string, clock: Clock = REAL_CLOCK): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`operation '${label}' timed out after ${ms}ms`)), ms);
+    const t = clock.setTimeout(() => reject(new Error(`operation '${label}' timed out after ${ms}ms`)), ms);
     p.then(
       (v) => {
-        clearTimeout(t);
+        clock.clearTimeout(t);
         resolve(v);
       },
       (e) => {
-        clearTimeout(t);
+        clock.clearTimeout(t);
         reject(e);
       },
     );

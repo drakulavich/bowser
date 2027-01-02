@@ -63,6 +63,21 @@ runOrSkip("e2e: wait-for (#114)", () => {
     expect(await cmdWaitFor(ctx, { text: "Moved here" })).toBe(`${base}/moved`);
   }, 30_000);
 
+  test("--text-gone waits until the text is out of sight, and answers at once when it is not there", async () => {
+    await cmdEval(ctx, "document.body.insertAdjacentHTML('beforeend', '<p id=busy>Preparing</p>'), setTimeout(() => (busy.style.display = 'none'), 1000), 1");
+    await cmdWaitFor(ctx, { textGone: "Preparing" });
+    expect(await cmdEval(ctx, "busy.style.display")).toBe("none");
+    process.env.BOWSER_OP_TIMEOUT_MS = "1500";
+    try {
+      const at = await cmdEval(ctx, "location.href");
+      expect(await cmdWaitFor(ctx, { textGone: "Preparing" })).toBe(at);
+      const err = await cmdWaitFor(ctx, { textGone: "Go" }).catch((e: unknown) => e);
+      expect((err as Error).message).toMatch(/^wait-for: text "Go" still there after \d+ms; the page is at /);
+    } finally {
+      delete process.env.BOWSER_OP_TIMEOUT_MS;
+    }
+  }, 30_000);
+
   test("text that never comes fails within the budget, naming the text and the page", async () => {
     const at = await cmdEval(ctx, "location.href");
     process.env.BOWSER_OP_TIMEOUT_MS = "1500";
@@ -72,7 +87,10 @@ runOrSkip("e2e: wait-for (#114)", () => {
         () => undefined,
         (e: unknown) => e,
       );
-      const m = (err as Error | undefined)?.message.match(/^wait-for: no text "Never" after (\d+)ms; the page is at (.*)$/);
+      const shape = /^wait-for: no text "Never" after (\d+)ms; the page is at (.*)$/;
+      const message = (err as Error | undefined)?.message;
+      expect(message).toMatch(shape);
+      const m = message?.match(shape);
       expect(m?.[2]).toBe(at);
       expect(Number(m?.[1])).toBeGreaterThanOrEqual(1400);
       expect(Number(m?.[1])).toBeLessThan(2500);

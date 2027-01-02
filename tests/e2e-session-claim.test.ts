@@ -18,7 +18,7 @@ import { cmdClose, cmdGoto, cmdOpen } from "../src/commands/navigation.ts";
 import { cmdEval } from "../src/commands/scripting.ts";
 import { connectOrSpawn, pidPath, socketPath } from "../src/daemon/client.ts";
 import { ensureSessionDir, profileDir, sessionDir, statePath } from "../src/state.ts";
-import { daemonPids, killDaemons, waitFor } from "./helpers/daemons.ts";
+import { daemonPids, holdSession, killDaemons, waitFor } from "./helpers/daemons.ts";
 
 const E2E = process.env.BOWSER_E2E === "1";
 const runOrSkip = E2E && process.platform === "darwin" ? describe : describe.skip;
@@ -198,13 +198,8 @@ runOrSkip("e2e: daemon session claim (F29)", () => {
   test("a daemon starting on a session a live daemon of ours holds exits, leaving its socket and pidfile", async () => {
     const session = await fresh("held");
     // Stands in for the running daemon: `ps` shows it exactly as it shows ours.
-    const holder = Bun.spawn([process.execPath, "-e", "setInterval(()=>{},1e9)", "/x/src/daemon/main.ts", session], {
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
+    const holder = await holdSession(session);
     spawned.push(holder);
-    await waitFor(async () => (await daemonPids(session)).includes(holder.pid));
     await Bun.write(pidPath(session), String(holder.pid));
     const listener = Bun.listen({ unix: socketPath(session), socket: { data() {} } });
     try {

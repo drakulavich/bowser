@@ -6,13 +6,29 @@ The [command reference](https://github.com/drakulavich/bowser/blob/main/README.m
 
 `goto <url>`
 
-Navigate within current session. For `open` and `goto` alike, a URL without a scheme gets one, as in `playwright-cli`: `http://` for `localhost`, `127.0.0.1` and `[::1]` (`localhost:3000/x` → `http://localhost:3000/x`), `https://` for any other host (`example.com` → `https://example.com`). A URL with a scheme (`http:`, `file:`, `about:`, `data:`, …) is used as typed. Unlike `playwright-cli`, `127.0.0.1` gets `http://`, not `https://`. Both wait for the page's `load` event. When the page has been parsed but `load` has not come 5 s later (an image, font or script that never finishes), they answer with the page as it is. The next command that acts on the page or leaves it stops the loads still running first; what had not loaded by then stays missing.
+Navigate within current session. For `open` and `goto` alike, a URL without a scheme gets one, as in `playwright-cli`: `http://` for `localhost`, `127.0.0.1` and `[::1]` (`localhost:3000/x` → `http://localhost:3000/x`), `https://` for any other host (`example.com` → `https://example.com`). A URL with the scheme `http:`, `https:`, `file:`, `data:`, `about:` or `blob:` is used as typed; any other (`mailto:`, `tel:`, `javascript:`) opens no page, or starts another app, and is refused with exit 1. Unlike `playwright-cli`, `127.0.0.1` gets `http://`, not `https://`. Both wait for the page's `load` event. When the page has been parsed but `load` has not come 5 s later (an image, font or script that never finishes), they answer with the page as it is. The next command that acts on the page or leaves it stops the loads still running first; what had not loaded by then stays missing.
+
+The refusal covers only the address you type. A page can still start another app by itself: WebKit hands any address it cannot show to macOS, and `Bun.WebView` has no way to stop that (Bun 1.5.0). It happens on a click on a `mailto:` or other app link, a form sent to one, a server or meta-refresh redirect, `location = "…"` and an iframe, with no click needed for the last three. A `target=_blank` link and `window.open` start nothing.
 
 ## markdown
 
-`markdown [ref] [--filename=f] [--link-text]`
+`markdown [ref] [--filename=f] [--link-text]` / `markdown <url> [--filename=f] [--link-text]`
+
+With a URL (`https://example.com`, `example.com/docs`, `localhost:3000`: anything with a `.`, `:` or `/`), it opens that page in a browser of its own, prints it and ends. No session is started, none has to be closed, and a killed command leaves no browser behind. The page is read without any session's logins, so with `-s=<name>` it is refused: use `goto` and `markdown` there. `-s=default` counts as no `-s`. A page that is still empty after its `load` event is read again until its text stops changing, for up to 5 s or half the budget. For one that fills in later than that, `open` it, `wait-for` its text, then `markdown` and `close`.
 
 The page as Markdown, for reading. When the page offers its own Markdown (a claude.ai artifact's source, or `<link rel="alternate" type="text/markdown">`), that text, unless an alternate's links start with `/`, `./` or `../`, which gives the conversion below instead; otherwise `<main>` (or the body without one) converted: headings, paragraphs, lists, tables, links, code, emphasis, image `alt`, a checkbox in a list item as `[x] ` or `[ ] `, with hidden content and other form controls left out. On a YouTube video with captions (`/watch?v=`, `/shorts/`, `youtu.be`), the transcript instead: the title, `https://youtu.be/<id> · <language>`, then one paragraph per 30 seconds starting `[m:ss]`; it opens the description and the transcript panel to read it, and exits 2 with `markdown: the transcript of <url> did not load within <n>ms` when the panel gives nothing in time. With a ref, only that element is converted, without scrolling the page. `--link-text` prints each converted link as its text alone, without the URL, which halves a link-heavy page; images keep their URLs, and the page's own Markdown and a transcript are printed unchanged. `--json` gives `{"markdown":"…","source":"page"|"converted"|"transcript","url":"…","title":"…"}`; an empty result prints `markdown: the page has no text ("<title>", <url>)`; `--filename` writes the Markdown to `f` and answers with its absolute path, after the no-text line when the page has none; its `--json` adds `url` and `title`
+
+## A getByRole locator in place of a ref
+
+For example, `bowser click "getByRole('button', { name: 'Save' })"`.
+
+`click`, `fill`, `hover`, `check`, `uncheck` and `select` take `playwright-cli`'s role locator where they take a ref, with no snapshot before it. The element is found by the role and name a snapshot prints, and the reply names its ref. As in Playwright, `name` matches a part of the name in any case, and `exact: true` the whole name as written; without `name` the role alone counts. Nothing is waited for: an element that is not there yet is no match, so `wait-for` its text first.
+
+- No match fails with `no button named "Save" on the page; run 'bowser snapshot' to see what is there`, exit 1.
+- Several matches fail with exit 1, nothing is done, and the error lists up to 20 of them with their refs.
+- Other options (`level`, `checked`, …), a regular expression as the name, `.first()`, `getByText` and CSS selectors are refused.
+
+The command takes a snapshot of its own, so it replaces the session's saved refs as `snapshot` does; refs of the same page stay valid.
 
 ## fill
 
@@ -54,6 +70,12 @@ The command that caused the dialog reports it under `### Modal state`. With `--j
   In each of these cases a prepared answer stays set until the next dialog bowser sees or a navigation.
 - A dialog whose handler then navigates the page (`if (confirm('Leave?')) location = …`) is answered but not reported, because the report leaves with the old page.
 - `beforeunload` is not handled.
+
+## wait-for
+
+`wait-for --url <part>` / `wait-for --text <text>` / `wait-for --text-gone <text>`
+
+Waits until the page URL or its visible text contains the value, or until the visible text no longer contains it. Use `--text-gone` with the loading text when you cannot know the result: `bowser click e4 && bowser wait-for --text-gone Preparing && bowser snapshot`. If the text is not there, it answers at once. When the command's budget runs out it fails with `wait-for: text "Preparing" still there after <ms>ms; the page is at <url>` (exit code 2).
 
 ## screenshot
 
