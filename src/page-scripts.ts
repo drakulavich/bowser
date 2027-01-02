@@ -810,17 +810,19 @@ export const NO_OP = "0";
 // navigation (a hash link) never lands, so it is not counted.
 // The API is reached only as `window.navigation`: a page's own global
 // `let navigation` shadows the bare name in any script run there. A missing
-// or broken API leaves the count at 0, which reads as "no navigation".
+// or broken API leaves no count: an action reads that as "no navigation", a
+// goto that failed as unknown (#368).
 const NAV_WATCH = String.raw`(() => {
   const KEY = Symbol.for('bowser.nav');
   let s = window[KEY];
   if (!s) {
-    s = { count: 0 };
+    s = {};
     Object.defineProperty(window, KEY, { value: s });
     try {
       const api = window.navigation;
       if (api && typeof api.addEventListener === 'function') {
         api.addEventListener('navigate', (e) => { if (!e.destination.sameDocument) { s.count++; s.url = e.destination.url; } });
+        s.count = 0;
         // The back-forward cache restores the window, count included.
         window.addEventListener('pagehide', () => { s.count = 0; });
       }
@@ -833,9 +835,10 @@ const NAV_WATCH = String.raw`(() => {
 export const NAV_ARM = String.raw`(() => {
   window[Symbol.for('bowser.click-guard')]?.stop();
   delete window[Symbol.for('bowser.click-guard')];
-  ${NAV_WATCH}.count = 0;
+  const s = ${NAV_WATCH};
+  if (s.count) s.count = 0;
 })()`;
-export const NAV_COUNT = "window[Symbol.for('bowser.nav')]?.count ?? 0";
+export const NAV_COUNT = "window[Symbol.for('bowser.nav')]?.count";
 // The window is invisible but WebKit plays media out loud (#227).
 const MUTE_MEDIA = String.raw`(() => {
   document.querySelectorAll('audio, video').forEach((m) => { m.muted = true; });
@@ -843,7 +846,7 @@ const MUTE_MEDIA = String.raw`(() => {
   document.addEventListener('volumechange', (e) => { if (e.target instanceof HTMLMediaElement && !e.target.muted) e.target.muted = true; }, true);
 })()`;
 /** Counts the page's navigations from its landing on: one started before a goto can be what fails it (#368). */
-export const ON_LANDING = `${NAV_WATCH}, ${MUTE_MEDIA}`;
+export const ON_LANDING = `${MUTE_MEDIA}, ${NAV_WATCH}`;
 /** An id the first read stores on the document, so a new document has a new one, even at the same URL (ET-52).
  *  Not performance.timeOrigin: one document's moved by 1 ms between reads in CI run 40854804772. */
 /** A document the page made non-extensible keeps no id: it reads "sealed", the same on every read (#248). */

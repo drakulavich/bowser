@@ -1848,10 +1848,18 @@ describe("navigate while the page navigates itself (ET-13)", () => {
     });
   });
 
+  test("before any page has landed, an address that opens no page fails it at once (#368)", async () => {
+    const clock = manualClock();
+    const v = noPage(["d", null]);
+    v.url = "";
+    expect(await outcome(v, clock)).toEqual({ at: fast.graceMs, error: expect.stringContaining("opens no page") });
+  });
+
   for (const [what, left] of [
     ["the page left started a navigation", ["d", 1]],
     ["another document is there", ["other", 0]],
     ["the page cannot answer", undefined],
+    ["the page cannot say what it started", ["d", null]],
   ] as const) {
     test(`the same failure while ${what} waits for the landing that replaced it (#368)`, async () => {
       const clock = manualClock();

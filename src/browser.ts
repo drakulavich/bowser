@@ -620,7 +620,9 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
   const opensNoPage = async (origin: unknown): Promise<boolean> => {
     const at = landed;
     const page = await ask(MOVED_PAGE, timing.graceMs);
-    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed" || page[1] !== 0) return false;
+    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed") return false;
+    // Nothing has landed on the initial document to begin its count.
+    if (page[1] !== 0 && !(page[1] == null && view.url === "")) return false;
     const end = clock.now() + timing.graceMs;
     await settle(at, () => clock.now() < end);
     return landed === at;

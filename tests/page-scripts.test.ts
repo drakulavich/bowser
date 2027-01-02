@@ -4,8 +4,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   fillScript,
+  MOVED_PAGE,
   NAV_ARM,
   NAV_COUNT,
+  ON_LANDING,
   hoverScript,
   runCodeScript,
   hasOptionScript,
@@ -142,6 +144,46 @@ test("a page left and then restored from the back-forward cache counts its navig
   expect(read(NAV_COUNT)).toBe(1);
   window.dispatchEvent(new Event("pagehide"));
   expect(read(NAV_COUNT)).toBe(0);
+});
+
+describe("the script each landing runs (#227, #368)", () => {
+  class Media extends EventTarget {
+    muted = false;
+  }
+  const land = (navigation: EventTarget | null, symbol: unknown = Symbol) => {
+    const media = new Media();
+    const window = Object.assign(new EventTarget(), { navigation });
+    const document = Object.assign(new EventTarget(), { querySelectorAll: () => [media] });
+    const run = (script: string) => new Function("window", "document", "HTMLMediaElement", "Symbol", `return ${script}`)(window, document, Media, symbol);
+    return { media, run };
+  };
+  const leave = () => Object.assign(new Event("navigate"), { destination: { sameDocument: false, url: "https://x/b" } });
+
+  test("mutes the page's media and counts a navigation no action armed for", () => {
+    const navigation = new EventTarget();
+    const { media, run } = land(navigation);
+    run(ON_LANDING);
+    expect(media.muted).toBe(true);
+    expect(run(MOVED_PAGE)[1]).toBe(0);
+    navigation.dispatchEvent(leave());
+    expect(run(MOVED_PAGE)[1]).toBe(1);
+  });
+
+  test("without a Navigation API the media is muted and the count is unknown, not zero, also once an action armed it", () => {
+    const { media, run } = land(null);
+    run(ON_LANDING);
+    expect(media.muted).toBe(true);
+    expect(run(MOVED_PAGE)[1]).toBeUndefined();
+    run(NAV_ARM);
+    expect(run(MOVED_PAGE)[1]).toBeUndefined();
+  });
+
+  test("a page's own Symbol stops the count, not the muting", () => {
+    const { media, run } = land(new EventTarget(), 0);
+    expect(() => run(ON_LANDING)).toThrow("Symbol.for is not a function");
+    expect(media.muted).toBe(true);
+    expect(() => run(MOVED_PAGE)).toThrow("Symbol.for is not a function");
+  });
 });
 
 test("--text-gone does not hold on a document that has no body yet", () => {
