@@ -1,7 +1,7 @@
 # `screenshot --full-page`: the whole page, joined from captures at the session's viewport (#373)
 
 **Issue:** #373.
-**Consult:** none: the measurement below decides between the options.
+Consult: none: the measurement below decides between the options.
 **Status:** draft for review.
 
 ## Problem
