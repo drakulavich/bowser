@@ -112,7 +112,7 @@ export async function cmdFill(ctx: CommandContext, ref: string, text: string | u
   const doc = snapshotDoc(ctx, ref, saved);
   return withPageClient(ctx, async (c) => {
     const selector = await liveSelector(c, target, { doc, hit: true });
-    const picker = target.tag === "input" && (await c.request("evaluate", [opensColorPicker(selector)])) === true;
+    const picker = (await c.request("evaluate", [opensColorPicker(selector)])) === true;
     acted(ref, picker ? await c.request("hover", [selector, doc]) : await c.request("click", [selector, doc]));
     const found = await withholdingText("fill", value, () => c.request("evaluate", [fillScript(selector, value, doc)]));
     const { outcome, type } = readFillAnswer(found);
