@@ -2,7 +2,7 @@
 // uncheck, resize. Ref-taking commands find their target with loadRef, check
 // its kind, then act on the liveSelector the page returns for it.
 
-import { fillScript, type FillOutcome } from "../page-scripts.ts";
+import { fillScript, opensColorPicker, type FillOutcome } from "../page-scripts.ts";
 import type { KeyModifier } from "../daemon/protocol.ts";
 import type { Ref } from "../state.ts";
 import {
@@ -112,7 +112,8 @@ export async function cmdFill(ctx: CommandContext, ref: string, text: string | u
   const doc = snapshotDoc(ctx, ref, saved);
   return withPageClient(ctx, async (c) => {
     const selector = await liveSelector(c, target, { doc, hit: true });
-    acted(ref, await c.request("click", [selector, doc]));
+    const picker = target.tag === "input" && (await c.request("evaluate", [opensColorPicker(selector)])) === true;
+    if (!picker) acted(ref, await c.request("click", [selector, doc]));
     const found = await withholdingText("fill", value, () => c.request("evaluate", [fillScript(selector, value, doc)]));
     const { outcome, type } = readFillAnswer(found);
     if (outcome === "gone") throw goneError(ref);

@@ -144,6 +144,8 @@ runOrSkip("e2e: forms on WebKit", () => {
     test("a color is set too", async () => {
       await cmdFill(ctx, await ref("Colour"), "#00ff00");
       expect(await value("c")).toBe("#00ff00");
+      expect(await log()).toBe(JSON.stringify(["input:c", "change:c"]));
+      expect(await cmdEval(ctx, "document.activeElement.id")).toBe("c");
     });
 
     test("a date the input does not keep: exit 1, value kept, text not echoed", async () => {
