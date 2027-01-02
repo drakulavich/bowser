@@ -3069,14 +3069,17 @@ describe("an action's --diff (#379)", () => {
     expect(json.changed).toEqual({ removed: ["- text: old"], added: Array.from({ length: n }, (_, i) => `- text: line ${i}`) });
   });
 
-  test("another document: its address and no tree, and the session keeps its refs and document", async () => {
-    const other = snap([node("button", "Save", { ref: "e1" })], { url: "https://x/next", doc: "other" });
-    const { text, json } = await both([snap([save]), other]);
-    expect(text).toBe("clicked e5 (button \"Save\")\na new page: https://x/next; run 'bowser snapshot'");
-    expect(json).toEqual({ ...today, newPage: true });
-    const saved = (await loadState(session))!;
-    expect([saved.doc, saved.refs.map((r) => r.id)]).toEqual(["d", ["e1", "e2", "e3", "e5"]]);
-  });
+  test.each(["https://x/next", "https://x/"])(
+    "another document at %s, from https://x/: its address and no tree, and the session keeps its refs and document",
+    async (url) => {
+      const other = snap([node("button", "Save", { ref: "e1" })], { url, doc: "other" });
+      const { text, json } = await both([snap([save]), other]);
+      expect(text).toBe(`clicked e5 (button "Save")\na new page: ${url}; run 'bowser snapshot'`);
+      expect(json).toEqual({ ...today, newPage: true });
+      const saved = (await loadState(session))!;
+      expect([saved.doc, saved.refs.map((r) => r.id)]).toEqual(["d", ["e1", "e2", "e3", "e5"]]);
+    },
+  );
 
   test.each([false, true])("with diff %p, a click that opens another page saves its address and title beside the old refs", async (diff) => {
     const other = snap([], { url: "https://x/next", doc: "other" });
