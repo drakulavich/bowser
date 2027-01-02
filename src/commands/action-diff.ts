@@ -8,28 +8,36 @@ const MAX_LINES = 200;
 
 type Answer = [json: Record<string, unknown>, text: string];
 
-/** `withPageClient` for an action, which answers what today's reply holds; with `diff`, what it changed on the page is added. */
-export function withAction(ctx: CommandContext, diff: boolean | undefined, act: (c: DaemonConnection) => Promise<Answer>): Promise<string> {
+/** `withPageClient` for an action, which answers what today's reply holds and how to save the session after it; with `diff`, what it changed on the page is added. */
+export function withAction(
+  ctx: CommandContext,
+  diff: boolean | undefined,
+  act: (c: DaemonConnection) => Promise<[...Answer, sync?: () => Promise<void>]>,
+): Promise<string> {
   return withPageClient(ctx, async (c) => {
     const before = diff ? await readSnapshot(c) : undefined;
-    const [json, text] = await act(c);
-    if (!before) return replyPage(ctx, c, json, text);
-    const [change, lines] = await changeSince(ctx.session, c, before);
+    const [json, text, sync] = await act(c);
+    if (!before) {
+      await sync?.();
+      return replyPage(ctx, c, json, text);
+    }
+    const [change, lines] = await changeSince(ctx.session, c, before, sync);
     const answer = replyPage(ctx, c, { ...json, ...change }, text);
     return ctx.json ? answer : `${answer}\n${lines}`;
   });
 }
 
-async function changeSince(session: string, c: DaemonConnection, before: SnapshotResult): Promise<Answer> {
+async function changeSince(session: string, c: DaemonConnection, before: SnapshotResult, sync?: () => Promise<void>): Promise<Answer> {
   let after: SnapshotResult;
   try {
+    await sync?.();
     after = await readSnapshot(c);
+    if (after.doc !== before.doc) return [{ newPage: true }, `a new page: ${after.url}; run 'bowser snapshot'`];
+    await saveSnapshot(session, after);
   } catch (err) {
     // Not a failure: the action is done, and a caller that saw one would repeat it.
-    return [{ changed: null }, `the page could not be read: ${err instanceof Error ? err.message : String(err)}; run 'bowser snapshot'`];
+    return [{ changed: null }, `the changes cannot be listed: ${err instanceof Error ? err.message : String(err)}; run 'bowser snapshot'`];
   }
-  if (after.doc !== before.doc) return [{ newPage: true }, `a new page: ${after.url}; run 'bowser snapshot'`];
-  await saveSnapshot(session, after);
   const [old, now] = [treeLines(before.tree), treeLines(after.tree)];
   const refs = new Set(now.map((l) => l.ref));
   const removed = without(old, now)

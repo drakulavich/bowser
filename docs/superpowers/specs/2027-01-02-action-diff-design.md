@@ -45,7 +45,7 @@ clicked e174 (button "Code")
 
 1. The command snapshots the page, acts, and snapshots it again, all in its one connection, so no other command lands between. The second
    snapshot's refs are saved as the session's, as `snapshot` saves them: a printed ref works in the next `click`. After a new page or a failed
-   second snapshot nothing is saved: the session keeps its refs and its document, so an old ref is refused on the new page, as today. The first is saved nowhere: the
+   second snapshot no refs are saved: the session keeps its refs and its document, so an old ref is refused on the new page, as today. The first is saved nowhere: the
    action still looks up the ref and the document the session had before the command, so a ref of an earlier page is refused as today.
 2. Both trees are rendered as `snapshot` renders them, and compared as sets of lines, each counted as often as it occurs, without
    `[active]` and `[covered]`. First the lines that are gone, each after `- `, without indentation but with their own dash; then the new ones, after `+ `, with both. An element that is still
@@ -60,7 +60,7 @@ clicked e174 (button "Code")
 | more than 200 lines | the first 200, then `… and 340 more lines: run 'bowser snapshot'` | all lines |
 | nothing changed | `nothing changed yet; for text that comes later: bowser wait-for --text <text>` | `"changed":{"removed":[],"added":[]}` |
 | another document loaded | `a new page: <url>; run 'bowser snapshot'` | `"newPage":true` |
-| the action worked, the second snapshot failed | `the page could not be read: <error>; run 'bowser snapshot'`, exit 0: the action must not be repeated | `"changed":null` |
+| the action worked; the second snapshot, or writing the session's state, failed | `the changes cannot be listed: <error>; run 'bowser snapshot'`, exit 0: the action must not be repeated | `"changed":null` |
 | the first snapshot failed | its error, and nothing is done | as today |
 | the action failed | the error, as today | as today |
 

@@ -50,7 +50,7 @@ clicked e174 (button "Code")
 - Nothing is waited for. `nothing changed yet; …` may be followed by a change a moment later: `wait-for` its text.
 - After a navigation the reply is `a new page: <url>; run 'bowser snapshot'`.
 - Past 200 lines the rest is counted, not printed; `--json` has all of them in `"changed":{"removed":[…],"added":[…]}`, and `"newPage":true` after a navigation.
-- When the page cannot be read after the action, the reply says so and the exit code stays 0 (`"changed":null`): the action is done, do not repeat it.
+- When the page cannot be read or the session's refs cannot be saved after the action, the reply is `the changes cannot be listed: <error>; …` and the exit code stays 0 (`"changed":null`): the action is done, do not repeat it.
 - The reply prints what a snapshot prints, so `fill --diff` shows the field's new text unless it is a password field. `fill --stdin --diff` is a usage error for that reason.
 
 Measured on five public pages, 2027-01-02: the lines are about 1% of the snapshot, for 37 to 102 ms more per action.

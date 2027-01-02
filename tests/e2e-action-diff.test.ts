@@ -12,7 +12,6 @@ const PAGE = `<!doctype html><title>diff</title>
 <ul id="menu" hidden><li><button onclick="copied.textContent = 'copied'">Copy address</button></li></ul>
 <p id="copied">not yet</p>
 <label><input type="checkbox"> Buy milk</label>
-<button>Focus me</button>
 <button onclick="setTimeout(() => { late.textContent = 'It came' }, 500)">Ask</button><p id="late"></p>
 <a href="/next">Next page</a> <a href="#part">To the part</a>
 <button onclick="twice.lastChild.remove()">Drop one</button><div id="twice">Twice<hr>Twice</div>
@@ -21,6 +20,7 @@ const PAGE = `<!doctype html><title>diff</title>
 <label>City <input></label>
 <label>Color <select><option>red</option><option>green</option></select></label>
 <button onclick="this.remove()">Remove me</button>
+<button onclick="this.textContent = 'Saved'">Save</button>
 <button disabled>Disabled</button>
 <h2 id="part">Part</h2>`;
 const LATER = "nothing changed yet; for text that comes later: bowser wait-for --text <text>";
@@ -84,7 +84,8 @@ describe.skipIf(!E2E)("e2e: an action's --diff", () => {
 
   test("a click that only moves the focus changed nothing yet", async () => {
     const ref = await open();
-    expect(after(await cmdClick(ctx, ref("Focus me"), true))).toEqual([LATER]);
+    expect(after(await cmdClick(ctx, ref("City"), true))).toEqual([LATER]);
+    expect(await cmdSnapshot(ctx)).toContain('textbox "City" [active]');
   }, 30_000);
 
   test("text that comes 500 ms later is not there yet, and wait-for finds it", async () => {
@@ -123,6 +124,13 @@ describe.skipIf(!E2E)("e2e: an action's --diff", () => {
     expect(await cmdFill(ctx, ref("Password"), secret, { diff: true })).not.toContain(secret);
     expect(await cmdFill({ ...ctx, json: true }, ref("Password"), `${secret}!`, { diff: true })).not.toContain(secret);
     expect(await cmdFill(ctx, ref("City"), "Oslo", { diff: true })).toMatch(/textbox "City" .*: Oslo$/m);
+  }, 30_000);
+
+  test("a button that changes its own name: the old line, and the new one with a ref of its own", async () => {
+    const ref = await open();
+    const lines = after(await cmdClick(ctx, ref("Save"), true));
+    expect(lines).toEqual(["### Changed so far", '- - button "Save"', expect.stringMatching(/^\+ +- button "Saved" \[ref=e\d+\]$/)]);
+    expect(lines[2]).not.toContain(`[ref=${ref("Save")}]`);
   }, 30_000);
 
   test("a button that removes itself has its line, without the ref", async () => {
