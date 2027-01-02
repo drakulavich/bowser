@@ -143,7 +143,14 @@ export async function loadRef(session: string, ref: string) {
 
 /** Snapshots the page and saves its refs as the session's. */
 export async function takeSnapshot(session: string, c: DaemonConnection): Promise<SnapshotResult> {
-  const snap = (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
+  const snap = await readSnapshot(c);
+  await saveSnapshot(session, snap);
+  return snap;
+}
+
+export const readSnapshot = async (c: DaemonConnection) => (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
+
+export async function saveSnapshot(session: string, snap: SnapshotResult): Promise<void> {
   await saveState({
     ...(await loadState(session)),
     name: session,
@@ -153,7 +160,6 @@ export async function takeSnapshot(session: string, c: DaemonConnection): Promis
     doc: snap.doc,
     updatedAt: Date.now(),
   });
-  return snap;
 }
 
 /** The selector of the ref's element in the live page, computed now. A ref

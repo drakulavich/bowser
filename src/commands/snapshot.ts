@@ -12,6 +12,8 @@ import {
   modalState,
   reply,
   replyPage,
+  readSnapshot,
+  saveSnapshot,
   takeSnapshot,
   withClient,
   withPageClient,
@@ -137,10 +139,12 @@ async function unresolvedCitations(
     const links = panelLinks === 1 ? "1 link is" : `${panelLinks} links are`;
     return answer(`in the text; the open panel's ${links} at its end. '${bowser} press Escape' closes the panel`, { panelLinks });
   }
+  const snap = await readSnapshot(c);
+  const ref = snap.refs.findLast((r) => r.role === "button" && r.name === "Sources")?.id;
+  if (ref === undefined) return undefined;
   if (url !== undefined) return answer(`here: run 'bowser open ${url}', then 'bowser markdown'`, {});
-  const { refs } = await takeSnapshot(ctx.session, c);
-  const ref = refs.findLast((r) => r.role === "button" && r.name === "Sources")?.id;
-  return ref === undefined ? undefined : answer(`here: run '${bowser} click ${ref}', then '${bowser} markdown' again`, { ref });
+  await saveSnapshot(ctx.session, snap);
+  return answer(`here: run '${bowser} click ${ref}', then '${bowser} markdown' again`, { ref });
 }
 
 async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, ms: number, selector?: string): Promise<MarkdownPage> {
