@@ -282,7 +282,7 @@ describe("createHandler", () => {
       } = {},
     ) {
       const dir = await mkdtemp(join(tmpdir(), "bowser-handler-"));
-      const png = Buffer.from(await new Bun.Image(ONE_PX).resize(2, 2, { fit: "fill" }).png().bytes()).toString("base64");
+      const captures = [BLACK, RED];
       const steps: string[] = [];
       const at = (step: string) => {
         steps.push(step);
@@ -304,7 +304,7 @@ describe("createHandler", () => {
           },
           screenshot: async () => {
             at("capture");
-            return png;
+            return Buffer.from(await new Bun.Image(captures.shift()!).resize(2, 2, { fit: "fill" }).png().bytes()).toString("base64");
           },
         }),
       );
@@ -312,18 +312,25 @@ describe("createHandler", () => {
         const path = join(dir, "shot.png");
         const res = await handle(req("screenshot", [path, null, true]));
         const written = await Bun.file(path).exists();
-        return { res, steps, written, rows: written && (await new Bun.Image(await readFile(path)).metadata()).height };
+        const image = written ? await readFile(path) : undefined;
+        return { res, steps, written, image, rows: image && (await new Bun.Image(image).metadata()).height };
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
     }
-    const ONE_PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    const BLACK = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    const RED = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+    /** 2×4: two black rows over two red ones. */
+    const BLACK_OVER_RED = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAAECAYAAACk7+45AAAAF0lEQVR4nGNgYGD4D8Vg4j+I/P8fmQEArXYL9RSu+kIAAAAASUVORK5CYII=",
+      "base64",
+    );
 
-    test("captures each screen, puts the page back and writes the file", async () => {
-      const { res, steps, written } = await shoot(() => {});
+    test("captures each screen, puts the page back and writes the captures one under the other", async () => {
+      const { res, steps, image } = await shoot(() => {});
       expect(res).toMatchObject({ ok: true, result: { fullPage: { height: 4, width: 2 } } });
       expect(steps).toEqual(["start", "scroll", "capture", "scroll", "capture", "end"]);
-      expect(written).toBe(true);
+      expect(await new Bun.Image(image!).png().toBase64()).toBe(await new Bun.Image(BLACK_OVER_RED).png().toBase64());
     });
 
     test.each([
