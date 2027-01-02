@@ -18,11 +18,48 @@ With a URL (`https://example.com`, `example.com/docs`, `localhost:3000`: anythin
 
 The page as Markdown, for reading. When the page offers its own Markdown (a claude.ai artifact's source, or `<link rel="alternate" type="text/markdown">`), that text, unless an alternate's links start with `/`, `./` or `../`, which gives the conversion below instead; otherwise `<main>` (or the body without one) converted: headings, paragraphs, lists, tables, links, code, emphasis, image `alt`, a checkbox in a list item as `[x] ` or `[ ] `, with hidden content and other form controls left out. On a YouTube video with captions (`/watch?v=`, `/shorts/`, `youtu.be`), the transcript instead: the title, `https://youtu.be/<id> · <language>`, then one paragraph per 30 seconds starting `[m:ss]`; it opens the description and the transcript panel to read it, and exits 2 with `markdown: the transcript of <url> did not load within <n>ms` when the panel gives nothing in time. With a ref, only that element is converted, without scrolling the page. `--link-text` prints each converted link as its text alone, without the URL, which halves a link-heavy page; images keep their URLs, and the page's own Markdown and a transcript are printed unchanged. `--json` gives `{"markdown":"…","source":"page"|"converted"|"transcript","url":"…","title":"…"}`; an empty result prints `markdown: the page has no text ("<title>", <url>)`; `--filename` writes the Markdown to `f` and answers with its absolute path, after the no-text line when the page has none; its `--json` adds `url` and `title`
 
+On a shared ChatGPT page the citations are buttons with a site's name and no address. The reply then ends with how many there are and the ref that lists the addresses: `57 citations have no address here: run 'bowser click e2627', then 'bowser markdown' again` (`"unresolvedCitations":{"count":57,"ref":"e2627"}` under `--json`, whose `markdown` stays the page's text). With that list open, its links are printed after the page's text, and the line gives their number (`"panelLinks":18` in place of `ref`). A click on one citation opens the same list with its links alone: `press Escape` closes it, and `markdown` then names the full list's ref again. The first line again after the click means the page was not ready for it, or the list is still opening: repeat the step. Opening and closing take about a second. `markdown <url>` keeps no session to click in, so its line says to `open` the page.
+
+## A getByRole locator in place of a ref
+
+For example, `bowser click "getByRole('button', { name: 'Save' })"`.
+
+`click`, `fill`, `hover`, `check`, `uncheck` and `select` take `playwright-cli`'s role locator where they take a ref, with no snapshot before it. The element is found by the role and name a snapshot prints, and the reply names its ref. As in Playwright, `name` matches a part of the name in any case, and `exact: true` the whole name as written; without `name` the role alone counts. Nothing is waited for: an element that is not there yet is no match, so `wait-for` its text first.
+
+- No match fails with `no button named "Save" on the page; run 'bowser snapshot' to see what is there`, exit 1.
+- Several matches fail with exit 1, nothing is done, and the error lists up to 20 of them with their refs.
+- Other options (`level`, `checked`, …), a regular expression as the name, `.first()`, `getByText` and CSS selectors are refused.
+
+The command takes a snapshot of its own, so it replaces the session's saved refs as `snapshot` does; refs of the same page stay valid.
+
+## What an action changed: --diff
+
+With `--diff`, which `click`, `fill`, `press`, `select`, `check` and `uncheck` take, bowser takes a snapshot before the action and one after it, and prints the lines that differ: first those that are gone, then the new ones.
+
+```
+$ bowser click e174 --diff
+clicked e174 (button "Code")
+### Changed so far
++   - generic [ref=e2182]:
++     - generic [ref=e2183]:
+…
++               - button "Code" [expanded] [ref=e174] [cursor=pointer]:
+```
+
+- The refs in the reply work in the next command, as after `snapshot`. A gone line has no ref, and an element that stayed has only its new line. Only `[active]` or `[covered]` moving is no change.
+- Nothing is waited for. `nothing changed yet; …` may be followed by a change a moment later: `wait-for` its text.
+- After a navigation the reply is `a new page: <url>; run 'bowser snapshot'`.
+- Past 200 lines the rest is counted, not printed; `--json` has all of them in `"changed":{"removed":[…],"added":[…]}`, and `"newPage":true` after a navigation.
+- When the page cannot be read or the session cannot be saved after the action, the reply is `the changes cannot be listed; run 'bowser snapshot'` and the exit code stays 0 (`"changed":null`, and `click` may leave out `url`): the action is done, do not repeat it.
+- The reply prints what a snapshot prints, so `fill --diff` shows the field's new text unless it is a password field. `fill --stdin --diff` is a usage error for that reason.
+
+Measured on five public pages, 2027-01-02: the lines are about 1% of the snapshot, for 37 to 102 ms more per action.
+
 ## fill
 
 `fill <ref> <text>` / `fill <ref> --stdin`
 
-Focus, clear, type. `--stdin` reads the text from piped input and drops one trailing newline, so a secret never appears in the process arguments: `op read op://vault/site/password | bowser fill e4 --stdin`. The text is never echoed, with or without `--stdin`: `filled e4 (textbox "Password")`, and `--json` answers `{"ok":true,"ref":"e4","element":{"role":"textbox","name":"Password"}}`. `--stdin` is not offered over MCP. A disabled (a disabled `<fieldset>` included) or `readonly` field fails with `ref 'eN' is not an editable element (disabled)` or `(readonly)`, exit 1, value untouched; `playwright-cli` waits out its timeout. A `date`, `time`, `datetime-local`, `month`, `week` or `color` input gets the value set directly, as `playwright-cli` does (`fill e9 2024-01-02`); one it does not keep fails with `ref 'eN' did not accept the value for input[type=<type>]`. On `type=number`, text that is not a number fails with `ref 'eN' needs a number (input[type=number])`. Both exit 1 and leave the value as it was; no error repeats the text. A one-line `<input>` turns a newline in the text into a space (`a\nb` becomes `a b`), as typing into it would; a `<textarea>` keeps the newline; in a contenteditable editor a newline is an Enter press, as with `type`.
+Focus, clear, type. `--stdin` reads the text from piped input and drops one trailing newline, so a secret never appears in the process arguments: `op read op://vault/site/password | bowser fill e4 --stdin`. The text is not echoed, with or without `--stdin`, unless `--diff` is given: `filled e4 (textbox "Password")`, and `--json` answers `{"ok":true,"ref":"e4","element":{"role":"textbox","name":"Password"}}`. `--stdin` is not offered over MCP. A disabled (a disabled `<fieldset>` included) or `readonly` field fails with `ref 'eN' is not an editable element (disabled)` or `(readonly)`, exit 1, value untouched; `playwright-cli` waits out its timeout. A `date`, `time`, `datetime-local`, `month`, `week` or `color` input gets the value set directly, as `playwright-cli` does (`fill e9 2024-01-02`); one it does not keep fails with `ref 'eN' did not accept the value for input[type=<type>]`. On `type=number`, text that is not a number fails with `ref 'eN' needs a number (input[type=number])`. Both exit 1 and leave the value as it was; no error repeats the text. A one-line `<input>` turns a newline in the text into a space (`a\nb` becomes `a b`), as typing into it would; a `<textarea>` keeps the newline; in a contenteditable editor a newline is an Enter press, as with `type`.
 
 ## type
 
@@ -86,4 +123,13 @@ The daemon keeps about the last million characters. When messages of this page w
 
 ## screenshot
 
-Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` or `.jpeg` (quality 80); any other extension, or none, fails with exit code 1. `bowser screenshot --filename out.png` writes to `out.png` (relative paths resolve against your current directory); without `--filename` it writes `screenshot-<session>.png`, auto-incrementing (`-1`, `-2`, …) if that file already exists. The reply names the absolute path written and the image's size in pixels (`wrote /…/out.png (1600×1200)`, `{"ok":true,"filename":"/…/out.png","width":1600,"height":1200}`); `snapshot --filename` names the path too. The size follows the display's pixel ratio: an 800×600 viewport is 1600×1200 on a Retina display and 800×600 on one at ratio 1. `--scale=N` fixes it at `innerWidth·N × innerHeight·N` by scaling the capture down, or fails with exit code 1 when N is above the display's ratio, since bowser cannot render more pixels than the display has. A capture is the viewport, as in `playwright-cli` without `--full-page`: bowser has no full-page or element-bounded screenshots (`Bun.WebView` captures only the viewport). Use `resize` to capture more. WebKit cannot capture a viewport whose pixels fill 4 GiB. On a Retina display (pixel ratio 2) that is reached only near `resize`'s maximum: `resize 16384 16384` cannot be captured, `resize 16384 16383` can. `screenshot` then fails with exit code 1 and names the size to resize to. Before it captures, `screenshot` waits up to 5 s for the web fonts the page itself has asked for (not those of its iframes), such as a font first used by text a script added after the page loaded. If they are still loading after 5 s it captures anyway and adds `; fonts still loading` to the reply (`"fontsLoading":true` under `--json`): the image may show text in a fallback font or none at all, so retry, or check that the font URL answers.
+Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` or `.jpeg` (quality 80); any other extension, or none, fails with exit code 1. `bowser screenshot --filename out.png` writes to `out.png` (relative paths resolve against your current directory); without `--filename` it writes `screenshot-<session>.png`, auto-incrementing (`-1`, `-2`, …) if that file already exists. The reply names the absolute path written and the image's size in pixels (`wrote /…/out.png (1600×1200)`, `{"ok":true,"filename":"/…/out.png","width":1600,"height":1200}`); `snapshot --filename` names the path too. The size follows the display's pixel ratio: an 800×600 viewport is 1600×1200 on a Retina display and 800×600 on one at ratio 1. `--scale=N` fixes it at `innerWidth·N × innerHeight·N` by scaling the capture down, or fails with exit code 1 when N is above the display's ratio, since bowser cannot render more pixels than the display has. A capture is the viewport, as in `playwright-cli` without `--full-page`; there are no element-bounded screenshots. WebKit cannot capture a viewport whose pixels fill 4 GiB. On a Retina display (pixel ratio 2) that is reached only near `resize`'s maximum: `resize 16384 16384` cannot be captured, `resize 16384 16383` can. `screenshot` then fails with exit code 1 and names the size to resize to. Before it captures, `screenshot` waits up to 5 s for the web fonts the page itself has asked for (not those of its iframes), such as a font first used by text a script added after the page loaded. If they are still loading after 5 s it captures anyway and adds `; fonts still loading` to the reply (`"fontsLoading":true` under `--json`): the image may show text in a fallback font or none at all, so retry, or check that the font URL answers.
+
+`--full-page` writes the page from its top to its end, as wide as the viewport (a vertical scrollbar that takes room is in it, as without the flag). It scrolls the page at the session's own viewport and joins the captures, so a `100vh` block keeps its height; a page of 30,000 px takes about 3 s, and one too long for the command's 30 s limit fails and writes nothing (`BOWSER_OP_TIMEOUT_MS` raises it). A `position: fixed` element shows once, on the first screen, and a `sticky` one once, at its place in the page. Images are waited for as well as fonts, `loading="lazy"` ones too. Afterwards the scroll position, the styles and `loading` are put back; the page does see the scrolling. The reply adds what the image lacks:
+
+- `; fonts or images still loading` after 5 s (`"stillLoading":true`)
+- `; the page grew from 4240 to 9000 px, the image ends at 4240`, for a page that loads more when scrolled (`"grewTo":9000`)
+- `; <main> scrolls on its own, only its visible part is in the image`, for the tallest such element of at least half the viewport (`"scroller":"main"`)
+- `; the page is 2000 px wide, the image shows the first 1280`: `resize` to its width first (`"pageWidth":2000`)
+
+An image of more than 268 million pixels (52,000 px of a page at 1280 wide on a Retina display) can only be a PNG without `--scale`: scaling and JPEG fail on it.

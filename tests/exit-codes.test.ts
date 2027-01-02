@@ -105,7 +105,7 @@ const USER_ERRORS: Case[] = [
     stderr: `usage: session name may use only letters, digits, '.', '_' and '-', and must not start with '.' or '-', got "../x"`,
   },
   { argv: ["--session=nopage", "click", "e1"], stderr: "no open page. Run 'bowser open <url>' first." },
-  { argv: ["click", "@e1"], stderr: "expected a ref like 'e1', got '@e1'. Run 'bowser snapshot' first." },
+  { argv: ["click", "@e1"], stderr: "expected a ref like 'e1' or getByRole('button', { name: 'Save' }), got '@e1'. Run 'bowser snapshot' first." },
   {
     argv: ["click", "e9"],
     stderr: "ref 'e9' not found in last snapshot of session 'codes'. Run 'bowser snapshot' to refresh.",
@@ -202,7 +202,7 @@ const USER_ERRORS: Case[] = [
   { argv: ["sessionstorage-set", ""], stderr: "usage: bowser sessionstorage-set <key> <value>" },
   { argv: ["sessionstorage-delete", ""], stderr: "usage: bowser sessionstorage-delete <key>" },
   // #60: a missing required positional, refused by run() from the registry.
-  { argv: ["select", "e3"], stderr: "usage: bowser select <ref> <value>" },
+  { argv: ["select", "e3"], stderr: "usage: bowser select <ref> <value> [--diff]" },
   { argv: ["localstorage-set", "k"], stderr: "usage: bowser localstorage-set <key> <value>" },
 ];
 

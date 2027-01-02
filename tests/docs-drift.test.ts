@@ -113,15 +113,17 @@ describe("docs/commands.md matches the registry and the README links", () => {
   });
 });
 
-// Spec F17: a screenshot is the viewport (Bun.WebView takes no full-page
-// option), and the help, the MCP tool and the docs must not promise more.
-describe("screenshot is documented as the viewport", () => {
+// Spec F17: a screenshot is the viewport unless --full-page is given (#373),
+// and the help, the MCP tool and the docs must not promise more.
+describe("screenshot is documented as the viewport, or the page with --full-page", () => {
   test("its summary, and so --help and the MCP description", () => {
-    expect(COMMANDS.find((c) => c.name === "screenshot")!.summary).toBe("Save a PNG or JPEG screenshot of the viewport");
+    expect(COMMANDS.find((c) => c.name === "screenshot")!.summary).toBe("Save a PNG or JPEG screenshot of the viewport, or of the whole page with --full-page");
   });
   test("README and SKILL.md say viewport in its row, and drop the old full-page claims", () => {
     for (const doc of [README, SKILL]) {
-      expect(doc.split("\n").find((l) => /^\| `(bowser )?screenshot /.test(l))).toContain("viewport");
+      const row = doc.split("\n").find((l) => /^\| `(bowser )?screenshot /.test(l));
+      expect(row).toContain("viewport");
+      expect(row).toContain("--full-page");
       expect(doc).not.toMatch(/Full-page (screenshot|only)|are\s+full-page/i);
     }
   });

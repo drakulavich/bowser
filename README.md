@@ -17,7 +17,7 @@ It drives the WebKit engine macOS already has, through [`Bun.WebView`](https://b
 
 ## Password values stay out of snapshots
 
-A filled `<input type="password">` prints in a snapshot as `textbox "Password" [ref=e3]`, with no value, `state.json` does not store it, and it adds nothing to another element's name. `fill` and `type` never echo the text they entered, in any field. To keep a secret out of the process arguments as well, pipe it in with `fill --stdin`:
+A filled `<input type="password">` prints in a snapshot as `textbox "Password" [ref=e3]`, with no value, `state.json` does not store it, and it adds nothing to another element's name. `fill` and `type` never echo the text they entered, in any field; only `fill --diff` prints the new text of a field that is not a password field, and it is refused with `--stdin`. To keep a secret out of the process arguments as well, pipe it in with `fill --stdin`:
 
 ```bash
 op read op://vault/app/password | bowser fill e4 --stdin   # prints: filled e4 (textbox "Password")
@@ -172,7 +172,7 @@ bowser --json snapshot | jq -r .snapshot | grep 'button'
 
 ### Screenshots
 
-Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` or `.jpeg` (quality 80). A capture is the viewport, as in `playwright-cli` without `--full-page`; use `resize` to capture more. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#screenshot): file names, pixel size and `--scale`, the 4 GiB limit, and the wait for web fonts.
+Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` or `.jpeg` (quality 80). A capture is the viewport, as in `playwright-cli`; `--full-page` captures the page from top to bottom. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#screenshot): file names, pixel size and `--scale`, the 4 GiB limit, and the wait for web fonts.
 
 ## Command reference
 
@@ -182,7 +182,7 @@ Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` o
 | `goto <url>` | Navigate within current session. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#goto). |
 | `snapshot [--filename=f] [--depth=N]` | Full aria tree in `playwright-cli`'s format, with `eN` refs; `--depth=N` limits the levels printed (`0` or unset is unlimited) |
 | `markdown [ref] [--filename=f] [--link-text]` / `markdown <url>` | The page as Markdown, for reading; with a URL, that page, with no session to open or close. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#markdown). |
-| `click <ref>` | Click an element. A disabled element (the snapshot's `[disabled]`: a disabled control or `<fieldset>`, or `aria-disabled="true"` on it or an ancestor) fails at once with `ref 'eN' is disabled`, exit 1, and is not clicked; `playwright-cli` waits out its timeout |
+| `click <ref>` | Click an element. In place of a ref, `click`, `fill`, `hover`, `check`, `uncheck` and `select` also take `"getByRole('button', { name: 'Save' })"`, with no snapshot before it. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#a-getbyrole-locator-in-place-of-a-ref). A disabled element (the snapshot's `[disabled]`: a disabled control or `<fieldset>`, or `aria-disabled="true"` on it or an ancestor) fails at once with `ref 'eN' is disabled`, exit 1, and is not clicked; `playwright-cli` waits out its timeout |
 | `fill <ref> <text>` / `fill <ref> --stdin` | Focus, clear, type. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#fill). |
 | `type <text>` | Type into focused element. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#type). |
 | `press <key>` | Press a keyboard key, or a combination as in `playwright-cli`: `Shift+Tab`, `Meta+a`, `Shift+Meta+ArrowRight`. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#press). |
@@ -190,7 +190,7 @@ Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` o
 | `select <ref> <value>` | Wait for the `<select>` to be visible, then choose an option: the first, in document order, whose value or label is `<value>` (`select e3 Red` picks `<option value="r">Red</option>`). An option that is not there yet is waited for, as in `playwright-cli`; when the timeout runs out it fails with `ref 'eN' has no option "<value>"` (exit 1) and the select keeps its value. A disabled one fails like `click` |
 | `check <ref>` / `uncheck <ref>` | Wait for a checkbox or radio button to be visible, then check or uncheck it. A disabled one fails like `click`. `uncheck` on a checked radio fails with `ref 'eN' is a radio button; select another option in its group to uncheck it`, exit 1; on an unchecked one it succeeds and does nothing. An `aria-checked="mixed"` checkbox is unchecked for `check` (one click, as in `playwright-cli`) and checked for `uncheck`, which clicks it until it reads `false` (`playwright-cli` leaves it mixed) |
 | `dialog-accept [text]` / `dialog-dismiss` | Set the answer for the next `alert`/`confirm`/`prompt` (a prompt gets `text`, default its own value). Run it *before* the action; without one a dialog is dismissed. The action reports each dialog under `### Modal state`. |
-| `screenshot [--filename=f] [--scale=N]` | Screenshot of the viewport (PNG, or JPEG for a `.jpg`/`.jpeg` `--filename`); no full-page capture. Waits up to 5 s for the page's own web fonts (not its iframes'); `; fonts still loading` when they did not arrive |
+| `screenshot [--filename=f] [--scale=N] [--full-page]` | Screenshot of the viewport (PNG, or JPEG for a `.jpg`/`.jpeg` `--filename`), or of the whole page with `--full-page`; the reply then says what the image lacks. Waits up to 5 s for the page's own web fonts (not its iframes'); `; fonts still loading` when they did not arrive |
 | `resize <width> <height>` | Set the viewport size in pixels, each side 1 to 16384 (`Bun.WebView`'s limit) |
 | `console [min-level]` | The page's console messages since the last navigation. Uncaught exceptions and failed requests are not among them. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#console). |
 | `go-back` / `go-forward` / `reload` | Navigation |
@@ -215,6 +215,8 @@ Screenshots are written as PNG files, or JPEG when `--filename` ends in `.jpg` o
 | `mcp` | Run a Model Context Protocol stdio server exposing every command above as an MCP tool. |
 
 With `--json`, and so over MCP, `click`, `fill`, `hover`, `select`, `check` and `uncheck` name the element the ref pointed to, with the role and name its snapshot gave: `click e724` answers `{"ok":true,"ref":"e724","element":{"role":"button","name":"Add to cart"},"url":"…"}`.
+
+`click`, `fill`, `press`, `select`, `check` and `uncheck` take `--diff`: the reply then lists the lines of the page that the action changed, in place of a snapshot after it. [More](https://github.com/drakulavich/bowser/blob/main/docs/commands.md#what-an-action-changed---diff).
 
 Global flags: `-s=<name>` / `--session=<name>`, `--json`, `-h/--help`, `--version` (prints the version and runs nothing). A session name uses letters, digits, `.`, `_` and `-`, and does not start with `.` or `-`. It is at most 255 characters, or fewer under a very long `HOME`: `<HOME>/.bowser/sessions/<name>/pid.<pid>.tmp` must fit Bun's 1016-character path limit. A longer name is a usage error that gives the limit.
 
