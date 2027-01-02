@@ -373,7 +373,7 @@ describe("descriptions drift-guard", () => {
 
   test("fill's MCP description does not mention --stdin, which MCP does not offer", () => {
     const fill = buildTools().find((t) => t.name === "fill")!;
-    expect(fill.description).toBe("Fill the element with the given ref with text");
+    expect(fill.description).toBe("Fill the element with the given ref or getByRole locator with text");
     expect(fill.description).not.toContain("stdin");
     expect(findCommand("fill")!.summary).toContain("--stdin");
   });

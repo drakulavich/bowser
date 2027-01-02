@@ -13,11 +13,12 @@ A CLI that drives a real headless WebKit browser (macOS only) through shell comm
 1. `bowser open <url>`: start the session and navigate.
 2. `bowser snapshot`: print the page's aria tree with `eN` refs.
 3. `bowser click eN` / `bowser fill eN "text"` / `bowser press Enter`: act on refs.
+   When you already know the role and name, skip the snapshot: `bowser click "getByRole('button', { name: 'Save' })"`. `fill`, `hover`, `check`, `uncheck` and `select` take it too; two matches fail and list their refs.
 4. When the result comes later, wait for it, never `sleep`: `bowser wait-for --text <result>`, or `--text-gone <the loading text>` when you cannot know the result.
 5. Snapshot again whenever the page changes.
 6. `bowser close` when done.
 
-To only read a page, run `bowser markdown <url>`: one command, with no `open` before it and no `close` after. In an open session, `bowser markdown` costs a fraction of a snapshot; `bowser markdown eN` reads one section. On a claude.ai Markdown artifact it prints the artifact's own Markdown, and on a YouTube video with captions its transcript.
+To only read a page, run `bowser markdown <url>`: one command, with no `open` before it and no `close` after. In an open session, `bowser markdown` costs a fraction of a snapshot; `bowser markdown eN` reads one section. On a shared ChatGPT page the citations are buttons: when the reply ends with `N citations have no address here` (`unresolvedCitations` in `--json`), do the click it names and read again. On a claude.ai Markdown artifact it prints the artifact's own Markdown, and on a YouTube video with captions its transcript.
 
 ## Command reference
 

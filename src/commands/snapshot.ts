@@ -2,11 +2,22 @@
 
 import { resolve } from "node:path";
 import { str } from "../cli/parser.ts";
-import { markdownScript, READ_VIEWPORT, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
+import { markdownScript, READ_VIEWPORT } from "../page-scripts.ts";
 import { screenshotFormat, type DaemonConnection } from "../daemon/protocol.ts";
-import { renderPage, renderTree, type SnapshotResult } from "../snapshot.ts";
-import { loadState, saveState } from "../state.ts";
-import { dialogsJson, liveSelector, loadRef, modalState, reply, replyPage, withClient, withPageClient, type CommandContext, type Command } from "./context.ts";
+import { renderPage, renderTree } from "../snapshot.ts";
+import {
+  dialogsJson,
+  liveSelector,
+  loadRef,
+  modalState,
+  reply,
+  replyPage,
+  takeSnapshot,
+  withClient,
+  withPageClient,
+  type CommandContext,
+  type Command,
+} from "./context.ts";
 import { assertNavigated, normalizeUrl } from "./navigation.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { UserError } from "../errors.ts";
@@ -23,16 +34,7 @@ export async function cmdSnapshot(ctx: CommandContext, opts: { filename?: string
   }
   const depth = Number(opts.depth ?? 0);
   return withPageClient(ctx, async (c) => {
-    const snap = (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
-    await saveState({
-      ...(await loadState(ctx.session)),
-      name: ctx.session,
-      url: snap.url,
-      title: snap.title,
-      refs: snap.refs,
-      doc: snap.doc,
-      updatedAt: Date.now(),
-    });
+    const snap = await takeSnapshot(ctx.session, c);
     // Dialogs the daemon answered since the last command that printed them
     // (a page timer's, say). Nothing is blocked, so the tree renders too.
     const withDialogs = dialogsJson(c);
@@ -95,7 +97,7 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
       settled = next.markdown !== "" && next.markdown === page.markdown;
       page = next;
     }
-    return replyMarkdown(ctx, c, page, opts);
+    return replyMarkdown(ctx, c, page, opts, undefined, url);
   });
 }
 
@@ -115,6 +117,30 @@ interface MarkdownPage {
   url: string;
   title: string;
   failed?: boolean;
+  /** Citations the page shows as buttons (#345), and the links of the panel that lists their addresses, when it is open. */
+  citations?: { count: number; panelLinks?: number };
+}
+
+/** The line that ends the reply on such a page, and the same in --json. `url` is the page read without a session: its refs are gone with its browser. */
+async function unresolvedCitations(
+  ctx: CommandContext,
+  c: DaemonConnection,
+  { citations }: MarkdownPage,
+  url?: string,
+): Promise<{ line: string; json: Record<string, unknown> } | undefined> {
+  if (!citations) return undefined;
+  const { count, panelLinks } = citations;
+  const bowser = ctx.session === "default" ? "bowser" : `bowser -s=${ctx.session}`;
+  const none = count === 1 ? "1 citation has no address" : `${count} citations have no address`;
+  const answer = (line: string, rest: Record<string, unknown>) => ({ line: `${none} ${line}`, json: { unresolvedCitations: { count, ...rest } } });
+  if (panelLinks !== undefined) {
+    const links = panelLinks === 1 ? "1 link is" : `${panelLinks} links are`;
+    return answer(`in the text; the open panel's ${links} at its end. '${bowser} press Escape' closes the panel`, { panelLinks });
+  }
+  if (url !== undefined) return answer(`here: run 'bowser open ${url}', then 'bowser markdown'`, {});
+  const { refs } = await takeSnapshot(ctx.session, c);
+  const ref = refs.findLast((r) => r.role === "button" && r.name === "Sources")?.id;
+  return ref === undefined ? undefined : answer(`here: run '${bowser} click ${ref}', then '${bowser} markdown' again`, { ref });
 }
 
 async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, ms: number, selector?: string): Promise<MarkdownPage> {
@@ -123,15 +149,29 @@ async function readMarkdown(c: DaemonConnection, opts: MarkdownOptions, ms: numb
   return page;
 }
 
-async function replyMarkdown(ctx: CommandContext, c: DaemonConnection, page: MarkdownPage, opts: MarkdownOptions, ref?: string): Promise<string> {
+async function replyMarkdown(
+  ctx: CommandContext,
+  c: DaemonConnection,
+  page: MarkdownPage,
+  opts: MarkdownOptions,
+  ref?: string,
+  opened?: string,
+): Promise<string> {
   const { markdown, source, url, title } = page;
+  const missing = await unresolvedCitations(ctx, c, page, opened);
+  const ending = missing ? `\n${missing.line}` : "";
   const empty = `markdown: ${ref === undefined ? "the page" : `ref '${ref}'`} has no text (${JSON.stringify(title)}, ${url})`;
   if (opts.filename) {
     const abs = resolve(opts.filename);
     await Bun.write(abs, markdown + "\n");
-    return replyPage(ctx, c, { ok: true, filename: abs, source, url, title }, markdown ? `wrote ${abs}` : `${empty}\nwrote ${abs}`);
+    return replyPage(
+      ctx,
+      c,
+      { ok: true, filename: abs, source, url, title, ...missing?.json },
+      (markdown ? `wrote ${abs}` : `${empty}\nwrote ${abs}`) + ending,
+    );
   }
-  return replyPage(ctx, c, { markdown, source, url, title }, markdown || empty);
+  return replyPage(ctx, c, { markdown, source, url, title, ...missing?.json }, (markdown || empty) + (ending && `\n${ending}`));
 }
 
 /** Find a non-colliding path: returns `base` if free, else base-1, base-2, …

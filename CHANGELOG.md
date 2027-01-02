@@ -5,6 +5,26 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **`markdown` says when a shared ChatGPT page has citations without an address.** They are buttons there, so the
+  report read as if it had no sources. The reply now ends with their number and the ref to click, and after that
+  click `markdown` prints the addresses, which it left out before. `--json` has the same in
+  `unresolvedCitations`. (#345)
+- **The actions take `getByRole('button', { name: 'Save' })` in place of a ref.** To press a button whose name it
+  knew, an agent took a snapshot and piped it through `grep`, which takes the first match and does not say there
+  were two. `click`, `fill`, `hover`, `check`, `uncheck` and `select` now find it themselves, and two matches fail
+  and list both refs. (#382)
+
+### Fixed
+
+- **`fill` on a color input no longer opens the macOS colour picker.** `fill` clicked the input first; the picker
+  took 2 s or more to open on a slow machine, and nothing closed it. Now the input is focused and gets its
+  value. (#378)
+- **A command that meets a session in the middle of its upgrade restart waits for it.** One that connected just
+  as the old daemon exited said `daemon for session … did not answer` and exited 2. Now a daemon that hangs up
+  counts as gone, and the command waits for the restart. (#378)
+
 ## [0.16.0] — 2026-12-28
 
 ### Added

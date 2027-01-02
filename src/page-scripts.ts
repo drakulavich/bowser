@@ -1085,11 +1085,14 @@ export function setCheckedScript(selector: string, checked: boolean, doc?: strin
  *  native type enters nothing into them. */
 const FILL_SET_TYPES = ["date", "time", "datetime-local", "month", "week", "color"];
 
+/** A click on a color input opens the macOS colour picker, and nothing closes it (#378). */
+export const opensColorPicker = (selector: string): string => `${find(selector)}?.type === 'color'`;
+
 /** What `fillScript` found: `type` means the caller types the text now;
  *  `set` means the page took it; the rest are refusals, value untouched. */
 export type FillOutcome = "type" | "set" | "disabled" | "readonly" | "nan" | "rejected" | "gone";
 
-/** Readies the element `fill` has just clicked, and answers
+/** Readies the element `fill` has just clicked (a color input is focused here instead), and answers
  *  `{ outcome: FillOutcome, type }` with the input's type (or ""):
  *  - a disabled (fieldset included) or read-only element is refused;
  *  - on type=number, text Number() reads as NaN is refused, as playwright does;
@@ -1109,6 +1112,7 @@ export function fillScript(selector: string, value: string, doc?: string): strin
     if (type === 'number' && Number.isNaN(Number(text.trim()))) return { outcome: 'nan', type };
     if (${JSON.stringify(FILL_SET_TYPES)}.includes(type)) {
       const v = text.trim(), prev = el.value;
+      el.focus();
       el.value = v;
       if (el.value !== v) { el.value = prev; return { outcome: 'rejected', type }; }
       el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1374,6 +1378,14 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
     }
   }`;
 
+// ChatGPT's shared pages (#345): a citation is a button, and the addresses are links in a dialog outside <main> that "Sources" opens.
+const CITATIONS = String.raw`const popups = [...document.querySelectorAll('main button[aria-haspopup="dialog"]')];
+  const count = popups.filter((b) => b.hasAttribute('aria-label')).length;
+  if (!count || !popups.some((b) => b.textContent.trim() === 'Sources')) return { markdown, source: 'converted' };
+  const panel = document.querySelector('#assistant-sources-dialog[open]');
+  if (!panel) return { markdown, source: 'converted', citations: { count } };
+  return { markdown: markdown + '\n\n' + convert(panel.childNodes), source: 'converted', citations: { count, panelLinks: panel.querySelectorAll('a[href]').length } };`;
+
 export function markdownScript(selector?: string, fetchMs?: number, linkText = false): string {
   const own =
     selector === undefined
@@ -1398,12 +1410,14 @@ export function markdownScript(selector?: string, fetchMs?: number, linkText = f
     } catch {}
   }`
       : "";
+  const withPanel = selector === undefined ? CITATIONS : "return { markdown, source: 'converted' };";
   const nodes = selector === undefined ? `(document.querySelector('main, [role=main]') || document.body).childNodes` : `[${find(selector)}]`;
   return String.raw`(async () => {
   const result = await (async () => {${own}
   const linkText = ${linkText};
   ${TO_MARKDOWN}
-  return { markdown: convert(${nodes}), source: 'converted' };
+  const markdown = convert(${nodes});
+  ${withPanel}
   })();
   return { ...result, url: location.href, title: document.title };
 })()`;
