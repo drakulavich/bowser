@@ -23,6 +23,7 @@ const PAGES: Record<string, string> = {
   "body-100": `<style>html, body { height: 100% } body, main { overflow: auto }</style><main style="height: 1000px; background: blue"></main>`,
   snaps: `<style>html { scroll-snap-type: y mandatory } div { scroll-snap-align: start }</style>${STRIPES.map((color) => block(color, "250px")).join("")}`,
   mixed: `<div style="position: fixed; top: 0px; width: 100%; height: 20px; background: red;"></div>${block("blue", "500px")}${block("red", "20px", "position: sticky; top: 0px;")}${block("blue", "480px")}<img loading="lazy" src="/late.svg">`,
+  "stays-up": `${block("blue", "1000px")}<script>addEventListener("scroll", () => scrollTo(0, 0))</script>`,
   scrollbars: `<style>::-webkit-scrollbar { width: 15px; height: 15px; background: white }</style>${block("lime", "400px", "width: 400px")}${block("blue", "400px", "width: 1000px")}`,
   wide: `${block("lime", "400px", "width: 400px")}${block("blue", "400px", "width: 1000px")}`,
   pane: `<div id="pane" style="height: 200px; overflow: auto">${block("red", "500px")}</div>${block("blue", "600px")}`,
@@ -214,6 +215,14 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     },
     30_000,
   );
+
+  test("a page that scrolls back to its top fails and writes nothing", async () => {
+    await cmdGoto(ctx, `${server.url}stays-up`);
+    const file = join(tmp, "stays-up.png");
+    const err = await cmdScreenshot(ctx, { filename: file, fullPage: true }).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("screenshot: the page does not scroll to 300 px: it went to 0");
+    expect(await Bun.file(file).exists()).toBe(false);
+  }, 30_000);
 
   test.each([
     ["between two captures", 1],

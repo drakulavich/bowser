@@ -108,6 +108,8 @@ Without `--full-page` the font note and `fontsLoading` stay as they are.
 | an app whose `<main>` scrolls | the viewport, and the "scrolls on its own" note |
 | an image that never answers | written after 5 s, with the "still loading" note |
 | past the command's time limit, at any step | no further capture, no file, the page put back |
+| a page whose `scroll` listener goes back to the top | an error, `the page does not scroll to 300 px: it went to 0`, no file |
+| a page that became shorter while it was captured | the image ends where the page does |
 | the page replaced before the last capture is done | an error, no file |
 | a viewport with no height beside its scrollbar | an error before the first capture |
 | the page after any of these | the same scroll position, styles and `loading` as before; WebKit may write a `style` attribute anew (`top: 0` as `top: 0px`) |

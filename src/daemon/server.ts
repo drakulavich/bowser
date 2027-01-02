@@ -410,10 +410,14 @@ async function captureFullPage(browser: Browser, check: () => void): Promise<{ p
   async function* captures(): AsyncGenerator<PngPart> {
     for (let y = 0; y < page.height; y += page.screen) {
       check();
-      const at = (await browser.evaluate(fullPageScrollScript(y))) as number;
+      const [at, height] = (await browser.evaluate(fullPageScrollScript(y))) as [number, number];
+      // Under 1 px is rounding. A page that became shorter ends sooner: header bars that fold on scroll do that.
+      if (at - y >= 1 || Math.min(y + page.screen, page.height, height) - (at + page.screen) >= 1) {
+        throw new Error(`screenshot: the page does not scroll to ${y} px: it went to ${at}`);
+      }
       const capture = Buffer.from(await browser.screenshot(), "base64");
       // The last scroll stops short of y: the capture before it has the rows between.
-      yield { png: capture, from: (y - at) / page.viewHeight, to: Math.min(page.screen, page.height - at) / page.viewHeight };
+      yield { png: capture, from: Math.min(page.screen, Math.max(0, y - at)) / page.viewHeight, to: Math.min(page.screen, page.height - at) / page.viewHeight };
     }
   }
   try {

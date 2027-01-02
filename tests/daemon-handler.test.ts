@@ -271,7 +271,16 @@ describe("createHandler", () => {
 
   describe("screenshot --full-page (#373)", () => {
     /** A page two screens tall. `on` is called before each answer: with "start", "scroll", "capture" and "end". */
-    async function shoot(on: (step: string, handle: Handler) => void, screen = 2) {
+    async function shoot(
+      on: (step: string, handle: Handler) => void,
+      {
+        screen = 2,
+        stops = [
+          [0, 4],
+          [2, 4],
+        ] as [at: number, height: number][],
+      } = {},
+    ) {
       const dir = await mkdtemp(join(tmpdir(), "bowser-handler-"));
       const png = Buffer.from(await new Bun.Image(ONE_PX).resize(2, 2, { fit: "fill" }).png().bytes()).toString("base64");
       const steps: string[] = [];
@@ -291,7 +300,7 @@ describe("createHandler", () => {
               return 4;
             }
             at("scroll");
-            return script === fullPageScrollScript(0) ? 0 : 2;
+            return script === fullPageScrollScript(0) ? stops[0] : stops[1];
           },
           screenshot: async () => {
             at("capture");
@@ -302,7 +311,8 @@ describe("createHandler", () => {
       try {
         const path = join(dir, "shot.png");
         const res = await handle(req("screenshot", [path, null, true]));
-        return { res, steps, written: await Bun.file(path).exists() };
+        const written = await Bun.file(path).exists();
+        return { res, steps, written, rows: written && (await new Bun.Image(await readFile(path)).metadata()).height };
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -329,8 +339,25 @@ describe("createHandler", () => {
       expect(written).toBe(false);
     });
 
+    test.each([
+      ["back to the top", [0, 4]],
+      ["past the place asked for", [3, 5]],
+    ] as [string, [number, number]][])("a page that scrolls %s is refused and put back", async (_, stop) => {
+      const { res, steps, written } = await shoot(() => {}, { stops: [[0, 4], stop] });
+      expect(res).toMatchObject({ ok: false, error: `screenshot: the page does not scroll to 2 px: it went to ${stop[0]}` });
+      expect(steps).toEqual(["start", "scroll", "capture", "scroll", "end"]);
+      expect(written).toBe(false);
+    });
+
+    test.each([
+      ["a last screen that is not full", [1, 3], 3],
+      ["a page that lost its last screen", [0, 2], 2],
+    ] as [string, [number, number], number][])("%s is joined without a row twice", async (_, stop, rows) => {
+      expect(await shoot(() => {}, { stops: [[0, 4], stop] })).toMatchObject({ res: { ok: true }, rows });
+    });
+
     test("a viewport with no height beside its scrollbar is refused before the first capture", async () => {
-      const { res, steps, written } = await shoot(() => {}, 0);
+      const { res, steps, written } = await shoot(() => {}, { screen: 0 });
       expect(res).toMatchObject({ ok: false, error: "screenshot: the viewport has no height beside its scrollbar; run 'bowser resize' to make it taller" });
       expect(steps).toEqual(["start", "end"]);
       expect(written).toBe(false);

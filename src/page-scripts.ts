@@ -841,7 +841,7 @@ export const FULL_PAGE_START = String.raw`(async () => {
   };
 })()`;
 
-/** Scrolls to `y`, past the first screen with the fixed elements hidden, and answers where the page stopped. */
+/** Scrolls to `y`, past the first screen with the fixed elements hidden, and answers where the page stopped and its height there. */
 export function fullPageScrollScript(y: number): string {
   return String.raw`(async () => {
   const kept = window[${FULL_PAGE}];
@@ -850,7 +850,7 @@ export function fullPageScrollScript(y: number): string {
   scrollTo({ top: ${y}, left: 0, behavior: 'instant' });
   if (${y} > 0) for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') restyle(el, { opacity: '0', transition: 'none' });
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  return scrollY;
+  return [scrollY, (document.scrollingElement || document.documentElement).scrollHeight];
 })()`;
 }
 
