@@ -4,8 +4,9 @@
 import type { FlagSpec } from "../cli/parser.ts";
 import { BrowserExited, browserExited, connectOrSpawn, NoDaemon, OlderDaemon, type ConnectOptions } from "../daemon/client.ts";
 import { isGone, type DaemonConnection, type DialogReport, type Gone, type PageState } from "../daemon/protocol.ts";
-import { resolveRefScript } from "../page-scripts.ts";
+import { resolveRefScript, SNAPSHOT_SCRIPT } from "../page-scripts.ts";
 import type { Clock } from "../serialize.ts";
+import type { SnapshotResult } from "../snapshot.ts";
 import { loadState, resolveRef, saveState, statePath, type Ref, type SessionState } from "../state.ts";
 import { markDelivered, otherHolder, readNotice } from "./restart-lock.ts";
 import { UserError } from "../errors.ts";
@@ -138,6 +139,27 @@ export async function loadRef(session: string, ref: string) {
   const prev = await loadState(session);
   if (!prev) throw new UserError("no open page. Run 'bowser open <url>' first.");
   return { prev, target: resolveRef(prev, ref), doc: prev.doc };
+}
+
+/** Snapshots the page and saves its refs as the session's. */
+export async function takeSnapshot(session: string, c: DaemonConnection): Promise<SnapshotResult> {
+  const snap = await readSnapshot(c);
+  await saveSnapshot(session, snap);
+  return snap;
+}
+
+export const readSnapshot = async (c: DaemonConnection) => (await c.request("evaluate", [SNAPSHOT_SCRIPT])) as SnapshotResult;
+
+export async function saveSnapshot(session: string, snap: SnapshotResult): Promise<void> {
+  await saveState({
+    ...(await loadState(session)),
+    name: session,
+    url: snap.url,
+    title: snap.title,
+    refs: snap.refs,
+    doc: snap.doc,
+    updatedAt: Date.now(),
+  });
 }
 
 /** The selector of the ref's element in the live page, computed now. A ref

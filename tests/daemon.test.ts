@@ -8,11 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { ensureSessionDir, profileDir, saveState, sessionDir } from "../src/state.ts";
+import { ensureSessionDir, profileDir, saveState, sessionDir, statePath } from "../src/state.ts";
 
 import pkg from "../package.json";
 import { reportFailure } from "../src/cli.ts";
 import {
+  BrowserExited,
   connectOrSpawn,
   type ConnectOptions,
   daemonCommand,
@@ -415,6 +416,31 @@ describe("connectOrSpawn health check", () => {
       server.stop(true);
     }
   }, 15_000);
+
+  test("a daemon that hangs up on the health check is exiting, not stuck: it counts as gone (#378)", async () => {
+    const session = "exiting";
+    await ensureSessionDir(session);
+    const server = Bun.listen({ unix: socketPath(session), socket: { data: (s) => void s.end() } });
+    try {
+      await expect(connectOrSpawn(session, { spawn: false })).rejects.toThrow(`no daemon for session '${session}'`);
+      await Bun.write(statePath(session), "{}");
+      await expect(connectOrSpawn(session)).rejects.toBeInstanceOf(BrowserExited);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("open spawns no daemon beside one that hangs up: an upgrade restart may be starting its own (#378)", async () => {
+    const session = "exiting-open";
+    await ensureSessionDir(session);
+    const server = Bun.listen({ unix: socketPath(session), socket: { data: (s) => void s.end() } });
+    try {
+      // Off macOS the spawn path refuses with its own message, so a wrong turn starts no browser.
+      await expect(connectOrSpawn(session, { reopen: true, platform: "linux" })).rejects.toBeInstanceOf(DaemonNotAnswering);
+    } finally {
+      server.stop(true);
+    }
+  });
 });
 
 // A daemon that exits, crashes or is killed mid-request must not leave the

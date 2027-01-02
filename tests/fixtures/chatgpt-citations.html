@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- chatgpt.com/s/ as measured on 2027-01-02 (#345): citations are buttons, and "Sources" opens a dialog outside <main> with the links. -->
+<title>Check out this chat</title>
+<main>
+  <p>Spring caches the context. <button type="button" aria-haspopup="dialog" aria-label="Auto1 Tech Blog" onclick="show([0])">Auto1 Tech Blog</button></p>
+  <p>Reuse helps too. <button type="button" aria-haspopup="dialog" aria-label="docs.spring.io, 2 sources" onclick="show([1, 2])">docs.spring.io+1</button></p>
+  <button type="button" aria-haspopup="dialog" onclick="show([0, 1, 2])">Sources</button>
+  <ul><li><button type="button" disabled>Ask about caching</button></li></ul>
+</main>
+<dialog data-bottom-sheet role="dialog" aria-labelledby="auth"><h2 id="auth">Log in or sign up</h2><a href="https://chatgpt.com/terms">Terms</a></dialog>
+<script>
+  const links = [
+    ["Auto1 Tech Blog", "https://auto1.tech/speedup/"],
+    ["docs.spring.io", "https://docs.spring.io/caching"],
+    ["docs.spring.io", "https://docs.spring.io/testing"],
+  ];
+  function show(which) {
+    const items = which.map((i) => `<li><a href="${links[i][1]}?utm_source=chatgpt.com">${links[i][0]}</a></li>`).join("");
+    document.body.insertAdjacentHTML("beforeend", `<dialog id="assistant-sources-dialog" data-bottom-sheet role="dialog" aria-labelledby="t" style="inset: 0"><button>Close</button><h2 id="t">Sources</h2><ul>${items}</ul></dialog>`);
+    document.getElementById("assistant-sources-dialog").show();
+  }
+  addEventListener("keydown", (e) => { if (e.key === "Escape") document.getElementById("assistant-sources-dialog")?.close(); });
+</script>

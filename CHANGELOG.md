@@ -5,12 +5,35 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **`click --diff` says what the click changed on the page.** After an action an agent took the whole snapshot again,
+  160,000 characters on GitHub for a menu of 1,600. `click`, `fill`, `press`, `select`, `check` and `uncheck` now print
+  the lines that are gone and the new ones, with refs for the next command. Without the flag nothing changes. (#379)
+- **`screenshot --full-page` captures the page from top to bottom.** A tall page took a `resize`, which stretches every
+  `100vh` block and leaves lazy images out. The page is now scrolled at its own viewport and the captures joined; the
+  reply, and `--json`, say what the image lacks: an element that scrolls on its own, a page that grew or is wider. (#373)
+- **`markdown` says when a shared ChatGPT page has citations without an address.** They are buttons there, so the
+  report read as if it had no sources. The reply now ends with their number and the ref to click, and after that
+  click `markdown` prints the addresses, which it left out before. `--json` has the same in
+  `unresolvedCitations`. (#345)
+- **The actions take `getByRole('button', { name: 'Save' })` in place of a ref.** To press a button whose name it
+  knew, an agent took a snapshot and piped it through `grep`, which takes the first match and does not say there
+  were two. `click`, `fill`, `hover`, `check`, `uncheck` and `select` now find it themselves, and two matches fail
+  and list both refs. (#382)
+
 ### Fixed
 
 - **`goto` and `open` of a download, a directory or an empty answer (204) fail at once.** WebKit opens no page
   for them, and the command waited out its 30 s budget, as did the next one. Now it exits 2 in about 0.1 s,
   says why, and the page open before stays usable. Right after a download started from a page, by a
   click or by the page, such a `goto` from it still waits out the budget. (#368)
+- **`fill` on a color input no longer opens the macOS colour picker.** `fill` clicked the input first; the picker
+  took 2 s or more to open on a slow machine, and nothing closed it. Now the input is focused and gets its
+  value. (#378)
+- **A command that meets a session in the middle of its upgrade restart waits for it.** One that connected just
+  as the old daemon exited said `daemon for session … did not answer` and exited 2. Now a daemon that hangs up
+  counts as gone, and the command waits for the restart. (#378)
 
 ## [0.16.0] — 2026-12-28
 
