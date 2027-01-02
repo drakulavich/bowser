@@ -9,8 +9,8 @@ All notable changes to this project are documented here. This project follows
 
 - **`goto` and `open` of a download, a directory or an empty answer (204) fail at once.** WebKit opens no page
   for them, and the command waited out its 30 s budget, as did the next one. Now it exits 2 in about 0.1 s,
-  says why, and the page open before stays usable. After a page has itself started a download, such a `goto`
-  from it still waits out the budget. (#368)
+  says why, and the page open before stays usable. Right after a download started from a page, by a
+  click or by the page, such a `goto` from it still waits out the budget. (#368)
 
 ## [0.16.0] — 2026-12-28
 
