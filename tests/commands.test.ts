@@ -3011,7 +3011,9 @@ describe("markdown names citations with no address (#345)", () => {
     expect(await loadState("kept")).toBeNull();
   });
 
-  test("a URL read without a session says to open it: a ref would be gone with its browser", async () => {
+  test("a URL read without a session says to open it, and leaves the default session's refs alone", async () => {
+    await seedRefs();
+    const seeded = await loadState("default");
     for (const citations of [{ count: 2 }, { count: 2, panelLinks: 3 }]) {
       expect(await cmdMarkdown(inSession(page(citations)), "https://c/s/1")).toBe(
         "Text\n\n2 citations have no address here: open the page with 'bowser open', then run 'bowser markdown'",
@@ -3019,6 +3021,7 @@ describe("markdown names citations with no address (#345)", () => {
       const json = JSON.parse(await cmdMarkdown(inSession(page(citations), { json: true }), "https://c/s/1"));
       expect(json.unresolvedCitations).toEqual({ count: 2 });
     }
+    expect(await loadState("default")).toEqual(seeded);
   });
 });
 
