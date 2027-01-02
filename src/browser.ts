@@ -10,7 +10,6 @@ import {
   DOC_ID,
   docMatches,
   LOAD_STATE,
-  MUTE_MEDIA,
   NAV_ARM,
   CLICK_GUARD_RESULT,
   NAV_COUNT,
@@ -29,6 +28,7 @@ import {
   keyWatchScript,
   moveScript,
   MOVED_PAGE,
+  ON_LANDING,
   OPEN_PAGE,
   readable,
   hasOptionScript,
@@ -417,7 +417,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
   view.onNavigated = () => {
     landed++;
     arrived++;
-    evaluate(MUTE_MEDIA).catch(() => {});
+    evaluate(ON_LANDING).catch(() => {});
     onNavigation();
   };
   view.onNavigationFailed = (error) => {
@@ -560,7 +560,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
           doc = read[0];
           since = clock.now();
           // A capped load never reaches onNavigated, which mutes the rest (#227).
-          load.read = evaluate(MUTE_MEDIA).catch(() => undefined);
+          load.read = evaluate(ON_LANDING).catch(() => undefined);
           await load.read;
           if (load.over) return false;
         } else if (clock.now() - since >= LOAD_CAP_MS) return true;
@@ -615,6 +615,17 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       if (waited || !sameUrl(view.url, url)) return false;
       await settle(at, () => !load.over);
     }
+  };
+  /** Whether "Frame load interrupted" ended our own navigation: the page left is there, started none that may be what ended, and nothing lands (#368). */
+  const opensNoPage = async (origin: unknown): Promise<boolean> => {
+    const at = landed;
+    const page = await ask(MOVED_PAGE, timing.graceMs);
+    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed") return false;
+    // Nothing has landed on the initial document to begin its count.
+    if (page[1] !== 0 && !(page[1] == null && view.url === "")) return false;
+    const end = clock.now() + timing.graceMs;
+    await settle(at, () => clock.now() < end);
+    return landed === at;
   };
   let loadWatch: LoadWatch | undefined;
   /** Whether the load a capped wait left behind is still running. */
@@ -742,6 +753,10 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
           await go();
         } catch (err) {
           if (!interrupted(err)) throw err;
+          if (!cancelled(err) && (await opensNoPage(origin)))
+            throw new Error(
+              `navigate: ${url} opens no page: it is a download, a directory, empty (204) or for another app; the page open before is still there`,
+            );
           while (landed - before < 2 && !load.over) await sleep(10);
           if (load.over) return;
           if (arrived === arrivedBefore) {
@@ -1115,7 +1130,7 @@ function cancelled(err: unknown): boolean {
   return err instanceof Error && err.message.includes("NSURLErrorDomain error -999");
 }
 
-/** cancelled, or WebKit's other answer when a page script's navigation replaces navigate()'s (ET-13, Bun 1.4.4). */
+/** cancelled, or WebKit's other answer when a page script's navigation replaces navigate()'s (ET-13, Bun 1.4.4) or the address opens no page (#368). */
 function interrupted(err: unknown): boolean {
   return cancelled(err) || (err instanceof Error && err.message === "Frame load interrupted");
 }

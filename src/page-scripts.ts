@@ -790,6 +790,85 @@ export const READ_VIEWPORT = "[innerWidth, innerHeight, devicePixelRatio]";
  *  capture behind it. */
 export const AWAIT_FONTS =
   "document.fonts ? Promise.race([document.fonts.ready.then(() => false), new Promise((r) => setTimeout(() => r(true), 5000))]) : false";
+
+// screenshot --full-page (#373). The page is scrolled at the session's own viewport, since a taller one changes every vh.
+// What the scripts change is kept on window until FULL_PAGE_END puts it back. Styles go through cssText: a page's CSP blocks a style attribute set as text.
+const FULL_PAGE = "Symbol.for('bowser.full-page')";
+const RESTYLE = String.raw`const restyle = (el, styles) => {
+    if (!kept.styles.has(el)) kept.styles.set(el, el.hasAttribute('style') ? el.style.cssText : null);
+    for (const [name, value] of Object.entries(styles)) el.style.setProperty(name, value, 'important');
+  };`;
+
+export interface FullPage {
+  /** In CSS pixels: the page, and the viewport. */
+  height: number;
+  width: number;
+  viewHeight: number;
+  viewWidth: number;
+  /** The viewport's height without a horizontal scrollbar, which takes room on a Mac with a mouse. */
+  screen: number;
+  stillLoading: boolean;
+  /** The tallest element that scrolls on its own, if it is at least half the viewport tall. */
+  scroller?: string;
+}
+
+/** Loads the lazy images, waits for images and fonts at most 5 s, lets sticky elements go to their place in the flow, and measures. */
+export const FULL_PAGE_START = String.raw`(async () => {
+  const kept = window[${FULL_PAGE}] = { styles: new Map(), lazy: [...document.querySelectorAll('img[loading=lazy]')], x: scrollX, y: scrollY };
+  ${RESTYLE}
+  for (const img of kept.lazy) img.loading = 'eager';
+  const loaded = [...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.addEventListener('load', r); i.addEventListener('error', r); }));
+  const stillLoading = await Promise.race([
+    Promise.all([...loaded, document.fonts && document.fonts.ready]).then(() => false),
+    new Promise((r) => setTimeout(() => r(true), 5000)),
+  ]);
+  const root = document.documentElement, body = document.body;
+  // A page that snaps would stop each scroll somewhere else.
+  for (const el of [root, body]) if (el && getComputedStyle(el).scrollSnapType !== 'none') restyle(el, { 'scroll-snap-type': 'none' });
+  let scroller;
+  for (const el of document.querySelectorAll('body, body *')) {
+    const s = getComputedStyle(el);
+    if (s.position === 'sticky') restyle(el, { position: 'relative', inset: 'auto' });
+    // <body>'s own overflow is the window's unless <html> has one.
+    if (!/auto|scroll/.test(s.overflowY) || s.visibility !== 'visible' || (el === body && getComputedStyle(root).overflowY === 'visible')) continue;
+    if (el.scrollHeight > el.clientHeight && el.clientHeight >= innerHeight / 2 && !(scroller && scroller.clientHeight >= el.clientHeight)) scroller = el;
+  }
+  const clipped = [root, body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowX));
+  const page = document.scrollingElement || root;
+  return {
+    height: page.scrollHeight, width: clipped ? innerWidth : page.scrollWidth, viewHeight: innerHeight, viewWidth: innerWidth, screen: Math.min(innerHeight, page.clientHeight), stillLoading,
+    ...(scroller ? { scroller: scroller.tagName.toLowerCase() + (scroller.id ? '#' + scroller.id : '') } : {}),
+  };
+})()`;
+
+/** Scrolls to `y`, past the first screen with the fixed elements hidden, and answers where the page stopped and its height there. */
+export function fullPageScrollScript(y: number): string {
+  return String.raw`(async () => {
+  const kept = window[${FULL_PAGE}];
+  if (!kept) throw new Error('screenshot: the page was replaced while it was captured');
+  ${RESTYLE}
+  scrollTo({ top: ${y}, left: 0, behavior: 'instant' });
+  if (${y} > 0) for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') restyle(el, { opacity: '0', transition: 'none' });
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return [scrollY, (document.scrollingElement || document.documentElement).scrollHeight];
+})()`;
+}
+
+/** Puts the page back and answers its height before that. */
+export const FULL_PAGE_END = String.raw`(() => {
+  const height = (document.scrollingElement || document.documentElement).scrollHeight;
+  const kept = window[${FULL_PAGE}];
+  if (!kept) throw new Error('screenshot: the page was replaced while it was captured');
+  delete window[${FULL_PAGE}];
+  for (const [el, style] of kept.styles) {
+    el.style.cssText = style ?? '';
+    if (style === null) el.removeAttribute('style');
+  }
+  for (const img of kept.lazy) img.loading = 'lazy';
+  scrollTo({ top: kept.y, left: kept.x, behavior: 'instant' });
+  return height;
+})()`;
+
 /** Recovery before the first commit (#48): the initial empty document
  *  leaves itself, which cancels a navigation stuck there. */
 export const LEAVE_INITIAL_DOCUMENT = "location.replace('about:blank')";
@@ -810,33 +889,43 @@ export const NO_OP = "0";
 // navigation (a hash link) never lands, so it is not counted.
 // The API is reached only as `window.navigation`: a page's own global
 // `let navigation` shadows the bare name in any script run there. A missing
-// or broken API leaves the count at 0, which reads as "no navigation".
-// It also removes a click guard an earlier click left (#289): the guard would
-// cancel this action's trusted click, and a late arm is ahead of this in wrapView's queue.
-export const NAV_ARM = String.raw`(() => {
-  window[Symbol.for('bowser.click-guard')]?.stop();
-  delete window[Symbol.for('bowser.click-guard')];
+// or broken API leaves no count: an action reads that as "no navigation", a
+// goto that failed as unknown (#368).
+const NAV_WATCH = String.raw`(() => {
   const KEY = Symbol.for('bowser.nav');
   let s = window[KEY];
   if (!s) {
-    s = { count: 0 };
+    s = {};
     Object.defineProperty(window, KEY, { value: s });
     try {
       const api = window.navigation;
       if (api && typeof api.addEventListener === 'function') {
-        api.addEventListener('navigate', (e) => { if (!e.destination.sameDocument) { s.count++; s.url = e.destination.url; } });
+        api.addEventListener('navigate', (e) => { if (!e.destination.sameDocument) { s.count++; s.url = e.destination.url; } }, true);
+        s.count = 0;
+        // The back-forward cache restores the window, count included.
+        window.addEventListener('pagehide', () => { s.count = 0; });
       }
     } catch {}
   }
-  s.count = 0;
+  return s;
 })()`;
-export const NAV_COUNT = "window[Symbol.for('bowser.nav')]?.count ?? 0";
+// NAV_ARM also removes a click guard an earlier click left (#289): the guard would
+// cancel this action's trusted click, and a late arm is ahead of this in wrapView's queue.
+export const NAV_ARM = String.raw`(() => {
+  window[Symbol.for('bowser.click-guard')]?.stop();
+  delete window[Symbol.for('bowser.click-guard')];
+  const s = ${NAV_WATCH};
+  if (s.count) s.count = 0;
+})()`;
+export const NAV_COUNT = "window[Symbol.for('bowser.nav')]?.count";
 // The window is invisible but WebKit plays media out loud (#227).
-export const MUTE_MEDIA = String.raw`(() => {
+const MUTE_MEDIA = String.raw`(() => {
   document.querySelectorAll('audio, video').forEach((m) => { m.muted = true; });
   document.addEventListener('play', (e) => { if (e.target instanceof HTMLMediaElement) e.target.muted = true; }, true);
   document.addEventListener('volumechange', (e) => { if (e.target instanceof HTMLMediaElement && !e.target.muted) e.target.muted = true; }, true);
 })()`;
+/** Counts the page's navigations from its landing on: one started before a goto can be what fails it (#368). */
+export const ON_LANDING = `${MUTE_MEDIA}, ${NAV_WATCH}`;
 /** An id the first read stores on the document, so a new document has a new one, even at the same URL (ET-52).
  *  Not performance.timeOrigin: one document's moved by 1 ms between reads in CI run 40854804772. */
 /** A document the page made non-extensible keeps no id: it reads "sealed", the same on every read (#248). */
@@ -1085,11 +1174,14 @@ export function setCheckedScript(selector: string, checked: boolean, doc?: strin
  *  native type enters nothing into them. */
 const FILL_SET_TYPES = ["date", "time", "datetime-local", "month", "week", "color"];
 
+/** A click on a color input opens the macOS colour picker, and nothing closes it (#378). */
+export const opensColorPicker = (selector: string): string => `${find(selector)}?.type === 'color'`;
+
 /** What `fillScript` found: `type` means the caller types the text now;
  *  `set` means the page took it; the rest are refusals, value untouched. */
 export type FillOutcome = "type" | "set" | "disabled" | "readonly" | "nan" | "rejected" | "gone";
 
-/** Readies the element `fill` has just clicked, and answers
+/** Readies the element `fill` has just clicked (a color input is focused here instead), and answers
  *  `{ outcome: FillOutcome, type }` with the input's type (or ""):
  *  - a disabled (fieldset included) or read-only element is refused;
  *  - on type=number, text Number() reads as NaN is refused, as playwright does;
@@ -1109,6 +1201,7 @@ export function fillScript(selector: string, value: string, doc?: string): strin
     if (type === 'number' && Number.isNaN(Number(text.trim()))) return { outcome: 'nan', type };
     if (${JSON.stringify(FILL_SET_TYPES)}.includes(type)) {
       const v = text.trim(), prev = el.value;
+      el.focus();
       el.value = v;
       if (el.value !== v) { el.value = prev; return { outcome: 'rejected', type }; }
       el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1374,6 +1467,17 @@ const YOUTUBE_TRANSCRIPT = (ms: number) => String.raw`const video = (() => {
     }
   }`;
 
+// ChatGPT's shared pages (#345): a citation is a button, and the addresses are links in a dialog outside <main> that "Sources" opens.
+// Whether that button is there to click, the snapshot says.
+const CITATIONS = String.raw`const count = [...document.querySelectorAll('main button[aria-haspopup="dialog"][aria-label]')].filter((b) => {
+    const { width, height } = b.getBoundingClientRect();
+    return width > 0 && height > 0 && b.checkVisibility({ visibilityProperty: true }) && !b.closest('[aria-hidden="true"]');
+  }).length;
+  if (!count) return { markdown, source: 'converted' };
+  const panel = document.querySelector('#assistant-sources-dialog[open]');
+  if (!panel) return { markdown, source: 'converted', citations: { count } };
+  return { markdown: markdown + '\n\n' + convert(panel.childNodes), source: 'converted', citations: { count, panelLinks: panel.querySelectorAll('a[href]').length } };`;
+
 export function markdownScript(selector?: string, fetchMs?: number, linkText = false): string {
   const own =
     selector === undefined
@@ -1398,12 +1502,14 @@ export function markdownScript(selector?: string, fetchMs?: number, linkText = f
     } catch {}
   }`
       : "";
+  const withPanel = selector === undefined ? CITATIONS : "return { markdown, source: 'converted' };";
   const nodes = selector === undefined ? `(document.querySelector('main, [role=main]') || document.body).childNodes` : `[${find(selector)}]`;
   return String.raw`(async () => {
   const result = await (async () => {${own}
   const linkText = ${linkText};
   ${TO_MARKDOWN}
-  return { markdown: convert(${nodes}), source: 'converted' };
+  const markdown = convert(${nodes});
+  ${withPanel}
   })();
   return { ...result, url: location.href, title: document.title };
 })()`;

@@ -87,32 +87,56 @@ function key(n: AriaNode): string {
  *  depth N a node at level N prints as a leaf but keeps its props and its
  *  inline text. */
 export function renderTree(tree: Array<AriaNode | string>, depth = 0): string {
-  const lines: string[] = [];
+  return treeLines(tree, depth)
+    .map((l) => l.text)
+    .join("\n");
+}
+
+export interface TreeLine {
+  text: string;
+  /** The line without what moves with the focus or a cover: two lines are the same when this is. */
+  same: string;
+  /** The line of an element that is gone: no indentation, no ref. */
+  gone: string;
+  ref?: string;
+}
+
+export function treeLines(tree: Array<AriaNode | string>, depth = 0): TreeLine[] {
+  const lines: TreeLine[] = [];
+  const plain = (pad: string, text: string) => lines.push({ text: pad + text, same: pad + text, gone: text });
   const limit = depth || Infinity;
   const visit = (item: AriaNode | string, level: number): void => {
     if (level > limit) return;
     const pad = "  ".repeat(level);
     if (typeof item === "string") {
-      lines.push(`${pad}- text: ${quoteValue(item)}`);
+      plain(pad, `- text: ${quoteValue(item)}`);
       return;
     }
     const props: Array<[string, string]> = [];
     if (item.props?.url !== undefined) props.push(["url", item.props.url]);
     if (item.props?.placeholder !== undefined) props.push(["placeholder", item.props.placeholder]);
-    const head = `${pad}- ${key(item)}`;
+    const element = (end: string) => {
+      const line = (n: AriaNode) => `- ${key(n)}${end}`;
+      lines.push({
+        text: pad + line(item),
+        same: pad + line({ ...item, active: undefined, covered: undefined }),
+        gone: line({ ...item, active: undefined, covered: undefined, ref: undefined }),
+        ref: item.ref,
+      });
+    };
     const [only] = item.children;
     if (!props.length && item.children.length === 1 && typeof only === "string") {
-      lines.push(`${head}: ${quoteValue(only)}`);
+      element(`: ${quoteValue(only)}`);
     } else if (!props.length && (!item.children.length || level === limit)) {
-      lines.push(head);
+      element("");
     } else {
-      lines.push(`${head}:`);
-      for (const [name, value] of props) lines.push(`${pad}  - /${name}: ${quoteValue(value)}`);
+      element(":");
+      for (const [name, value] of props) plain(`${pad}  `, `- /${name}: ${quoteValue(value)}`);
       for (const child of item.children) visit(child, level + 1);
     }
   };
   for (const item of tree) visit(item, 0);
-  return lines.join("\n");
+  return lines;
 }
 
 /** playwright-cli's `### Page` / `### Snapshot` wrapper, no trailing newline. */
