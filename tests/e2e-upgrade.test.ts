@@ -178,7 +178,7 @@ runOrSkip("e2e: upgrade without manual restarts (#145)", () => {
         await Bun.write(join(home, ".bowser", "sessions", s, LOCK), String(dead.pid));
       }
       const [a, b] = await Promise.all([run(CLI, s, ["snapshot"]), run(CLI, s, ["snapshot"])]);
-      expect([a.code, b.code]).toEqual([0, 0]);
+      expect([a, b].filter((r) => r.code !== 0)).toEqual([]);
       expect([a.err, b.err].filter((e) => e.includes("restarted"))).toHaveLength(2);
       expect(await daemonPids(s)).toHaveLength(1);
     }, 60_000);

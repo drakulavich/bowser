@@ -1085,11 +1085,14 @@ export function setCheckedScript(selector: string, checked: boolean, doc?: strin
  *  native type enters nothing into them. */
 const FILL_SET_TYPES = ["date", "time", "datetime-local", "month", "week", "color"];
 
+/** A click on a color input opens the macOS colour picker, and nothing closes it (#378). */
+export const opensColorPicker = (selector: string): string => `${find(selector)}?.type === 'color'`;
+
 /** What `fillScript` found: `type` means the caller types the text now;
  *  `set` means the page took it; the rest are refusals, value untouched. */
 export type FillOutcome = "type" | "set" | "disabled" | "readonly" | "nan" | "rejected" | "gone";
 
-/** Readies the element `fill` has just clicked, and answers
+/** Readies the element `fill` has just clicked (a color input is focused here instead), and answers
  *  `{ outcome: FillOutcome, type }` with the input's type (or ""):
  *  - a disabled (fieldset included) or read-only element is refused;
  *  - on type=number, text Number() reads as NaN is refused, as playwright does;
@@ -1109,6 +1112,7 @@ export function fillScript(selector: string, value: string, doc?: string): strin
     if (type === 'number' && Number.isNaN(Number(text.trim()))) return { outcome: 'nan', type };
     if (${JSON.stringify(FILL_SET_TYPES)}.includes(type)) {
       const v = text.trim(), prev = el.value;
+      el.focus();
       el.value = v;
       if (el.value !== v) { el.value = prev; return { outcome: 'rejected', type }; }
       el.dispatchEvent(new Event('input', { bubbles: true }));

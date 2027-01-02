@@ -34,7 +34,7 @@ import { holdSession, killDaemons } from "./helpers/daemons.ts";
 import { longHome } from "./helpers/long-home.ts";
 import { fakeClient } from "./helpers/fake-client.ts";
 import { lineSocket } from "./helpers/fake-daemon.ts";
-import { fillScript, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
+import { fillScript, opensColorPicker, READ_VIEWPORT, resolveRefScript, runCodeScript, storageSetScript } from "../src/page-scripts.ts";
 import { UserError } from "../src/errors.ts";
 import { usageOf } from "../src/cli/help.ts";
 
@@ -1184,7 +1184,7 @@ describe("fill", () => {
     const c = fakeClient({ evaluate: resolving({ e2: "input" }) });
     await cmdFill({ ...ctx(), connect: async () => c }, "e2", "hi");
     const ops = c.calls.map((cl) => cl[0]);
-    expect(ops).toEqual(["resolve", "click", "evaluate", "type"]);
+    expect(ops).toEqual(["resolve", "evaluate", "click", "evaluate", "type"]);
   });
 
   // F13, F14: the page script fill already sends reports what it found; the
@@ -1216,7 +1216,7 @@ describe("fill", () => {
       const { err, ops } = await fillWith({ outcome: why, type: "text" });
       expect(err?.message).toBe(`ref 'e2' is not an editable element (${why})`);
       expect(reportFailure(err).code).toBe(1);
-      expect(ops).toEqual(["resolve", "click", "evaluate"]);
+      expect(ops).toEqual(["resolve", "evaluate", "click", "evaluate"]);
     });
   }
 
@@ -1238,7 +1238,23 @@ describe("fill", () => {
   test("a value the page set itself is not typed again", async () => {
     const { out, ops } = await fillWith({ outcome: "set", type: "date" }, "2024-01-02");
     expect(out).toBe('filled e2 (textbox "Email")');
-    expect(ops).toEqual(["resolve", "click", "evaluate"]);
+    expect(ops).toEqual(["resolve", "evaluate", "click", "evaluate"]);
+  });
+
+  test("a color input is hovered, which waits for it as a click does, not clicked: that opens the macOS colour picker (#378)", async () => {
+    await saveState({
+      name: session,
+      url: "https://x",
+      title: "X",
+      refs: [{ id: "e2", role: "textbox", name: "Colour", tag: "input" }],
+      doc: "d1",
+      updatedAt: Date.now(),
+    });
+    const answer = answering({ outcome: "set", type: "color" });
+    const c = fakeClient({ evaluate: (expr) => (expr === opensColorPicker("input") ? true : answer(expr)) });
+    expect(await cmdFill({ ...ctx(), connect: async () => c }, "e2", "#00ff00")).toBe('filled e2 (textbox "Colour")');
+    expect(c.calls.map((cl) => cl[0])).toEqual(["resolve", "evaluate", "hover", "evaluate"]);
+    expect(c.calls[2]).toEqual(["hover", ["input", "d1"]]);
   });
 
   test("the page script carries the text, and its failure does not echo it", async () => {
@@ -1254,6 +1270,7 @@ describe("fill", () => {
     const c = fakeClient({
       evaluate: (expr) => {
         if (resolvedId(expr) === "e2") return resolve(expr);
+        if (expr === opensColorPicker("input")) return false;
         throw new Error(`evaluate failed: ${expr}`);
       },
     });
