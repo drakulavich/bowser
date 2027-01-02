@@ -28,6 +28,7 @@ import {
   keyWatchScript,
   moveScript,
   MOVED_PAGE,
+  navsEnded,
   ON_LANDING,
   OPEN_PAGE,
   readable,
@@ -417,7 +418,6 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
   view.onNavigated = () => {
     landed++;
     arrived++;
-    armedAt = landed;
     evaluate(ON_LANDING).catch(() => {});
     onNavigation();
   };
@@ -617,16 +617,14 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
       await settle(at, () => !load.over);
     }
   };
-  /** Whether "Frame load interrupted" ended our own navigation: more have ended since the page landed than it started (#368). */
+  /** Whether "Frame load interrupted" ended our own navigation: the page left is there, started none that may be what ended, and nothing lands (#368). */
   const opensNoPage = async (origin: unknown): Promise<boolean> => {
     const at = landed;
     const page = await ask(MOVED_PAGE, timing.graceMs);
-    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed" || page[1] >= at - armedAt) return false;
+    if (!Array.isArray(page) || page[0] !== origin || origin === "sealed" || page[1] !== 0) return false;
     const end = clock.now() + timing.graceMs;
     await settle(at, () => clock.now() < end);
-    if (landed !== at) return false;
-    armedAt++;
-    return true;
+    return landed === at;
   };
   let loadWatch: LoadWatch | undefined;
   /** Whether the load a capped wait left behind is still running. */
@@ -703,6 +701,8 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         const ended = arrived !== arrivedBefore || (landed !== landedBefore && !cancelled(failure));
         if (kind !== "navigates") await awaitNavigation(before, wasLoading);
         else if (!ended) await unseenLandingOrCap(origin, (load) => follow(Infinity, load));
+        // A download ends without a landing; left in the count, it would read as still loading in opensNoPage.
+        if (arrived === arrivedBefore && landed !== landedBefore) evaluate(navsEnded(landed - armedAt)).catch(() => {});
         if (kind !== "acts" && arrived === arrivedBefore && landed !== landedBefore && failure && !cancelled(failure)) throw failure;
         return result;
       } finally {
@@ -750,12 +750,10 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
         new Error(`navigate: the navigation to ${url} was cancelled by another navigation; run 'bowser snapshot' to see where the page is`);
       const capped = await landingOrCap(origin, async (load) => {
         const leaving = view.url;
-        let rejected = false;
         try {
           await go();
         } catch (err) {
           if (!interrupted(err)) throw err;
-          rejected = true;
           if (!cancelled(err) && (await opensNoPage(origin)))
             throw new Error(
               `navigate: ${url} opens no page: it is a download, a directory, empty (204) or for another app; the page open before is still there`,
@@ -767,10 +765,7 @@ function navigationWatch(view: ViewLike, timing: NavTiming, onNavigation: () => 
             throw replacedBy();
           }
         }
-        if (await ownLanding(url, leaving, leftKey, load)) return;
-        // Ours still has its -999 to come, which is not the end of one the page counts.
-        if (!rejected) armedAt++;
-        throw replacedBy();
+        if (!(await ownLanding(url, leaving, leftKey, load))) throw replacedBy();
       });
       if (capped) loadLeft = () => view.loading;
     },

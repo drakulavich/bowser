@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   fillScript,
+  navsEnded,
   hoverScript,
   runCodeScript,
   hasOptionScript,
@@ -129,6 +130,16 @@ describe("a ref resolves only in the document whose snapshot saved it", () => {
   test("the same document goes on to the element lookup", () => {
     expect(inWindow(store("page-a"), "page-a")).toBeNull();
   });
+});
+
+test("navsEnded zeroes the page's count only when none of its navigations is still loading (#368)", () => {
+  const left = (count: number, ended: number) => {
+    const s = { count };
+    new Function("window", navsEnded(ended))({ [Symbol.for("bowser.nav")]: s });
+    return s.count;
+  };
+  expect(left(1, 1)).toBe(0);
+  expect(left(2, 1)).toBe(2);
 });
 
 test("--text-gone does not hold on a document that has no body yet", () => {

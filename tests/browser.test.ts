@@ -28,6 +28,7 @@ import {
   NAV_COUNT,
   NAV_DESTINATION,
   hasOptionScript,
+  navsEnded,
   OPEN_PAGE,
   moveScript,
   selectScript,
@@ -1851,6 +1852,7 @@ describe("navigate while the page navigates itself (ET-13)", () => {
   for (const [what, left] of [
     ["the page left started a navigation", ["d", 1]],
     ["another document is there", ["other", 0]],
+    ["the page cannot answer", undefined],
   ] as const) {
     test(`the same failure while ${what} waits for the landing that replaced it (#368)`, async () => {
       const clock = manualClock();
@@ -1911,11 +1913,93 @@ describe("navigate while the page navigates itself (ET-13)", () => {
     await expect(second).rejects.toThrow(LEFT);
   });
 
-  test("a download the page started before does not hide that the address opens no page (#368)", async () => {
+  test("a goto the server refused is not set against the page's count (#368)", async () => {
     const clock = manualClock();
-    const v = noPage(["d", 1]);
+    const left: [string, number] = ["d", 0];
+    const v = noPage(left);
+    const interrupted = v.navigate;
+    v.navigate = async () => {
+      v.onNavigationFailed?.(new Error("Could not connect to the server."));
+      throw new Error("Could not connect to the server.");
+    };
     const b = onClock(v, fast, clock);
-    v.onNavigationFailed?.(new Error("Frame load interrupted"));
+    v.land("https://x/start");
+    const refused = b.navigate("https://x/down");
+    await clock.settledAt(refused);
+    await expect(refused).rejects.toThrow("Could not connect to the server.");
+    left[1] = 1;
+    v.navigate = interrupted;
+    const second = b.navigate(FORM);
+    clock.setTimeout(() => v.land(BOUNCED), 50);
+    await clock.settledAt(second);
+    await expect(second).rejects.toThrow(LEFT);
+  });
+
+  test("a capped load stopped by the next goto is not set against the page's count (#368)", async () => {
+    const clock = manualClock();
+    const left: [string, number] = ["d", 0];
+    const v = noPage(left);
+    const interrupted = v.navigate;
+    v.navigate = () => {
+      left[0] = "d2";
+      v.loading = true;
+      return new Promise(() => {});
+    };
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === STOP_LOADING) {
+        v.loading = false;
+        v.onNavigationFailed?.(new Error(CANCELLED));
+        return undefined;
+      }
+      return expr === DOC_ID ? left[0] : expr === LOAD_STATE ? [left[0], "interactive"] : answer(expr);
+    };
+    const b = onClock(v, fast, clock);
+    v.land("https://x/start");
+    expect(await clock.fulfilledAt(b.navigate("https://x/hanging"))).toBeGreaterThanOrEqual(5000);
+    left[1] = 1;
+    v.navigate = interrupted;
+    const second = b.navigate(FORM);
+    clock.setTimeout(() => v.land(BOUNCED), 50);
+    await clock.settledAt(second);
+    await expect(second).rejects.toThrow(LEFT);
+  });
+
+  test("on the page that replaced a goto, an address that opens no page still fails at once (#368)", async () => {
+    const clock = manualClock();
+    const left: [string, number] = ["d", 1];
+    const v = noPage(left);
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => (expr === DOC_ID ? left[0] : expr === LANDED_PAGE ? [BOUNCED, "https://x/jsbounce?n=4", "left"] : answer(expr));
+    const b = onClock(v, fast, clock);
+    const first = b.navigate(FORM);
+    clock.setTimeout(() => {
+      left.splice(0, 2, "d2", 0);
+      v.land(BOUNCED);
+    }, 50);
+    await clock.settledAt(first);
+    await expect(first).rejects.toThrow(LEFT);
+    const second = b.navigate(FORM);
+    await clock.settledAt(second);
+    await expect(second).rejects.toThrow("opens no page");
+  });
+
+  test("a download a click started does not hide that the address opens no page (#368)", async () => {
+    const clock = manualClock();
+    const left: [string, number] = ["d", 0];
+    const v = noPage(left);
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => {
+      if (expr === NAV_ARM) left[1] = 0;
+      if (expr === navsEnded(1)) left[1] = 0;
+      return expr === NAV_COUNT ? left[1] : answer(expr);
+    };
+    v.press = async () => {
+      left[1]++;
+      v.onNavigationFailed?.(new Error("Frame load interrupted"));
+    };
+    const b = onClock(v, fast, clock);
+    await clock.fulfilledAt(b.press("Enter"));
     const p = b.navigate(FORM);
     await clock.settledAt(p);
     await expect(p).rejects.toThrow("opens no page");

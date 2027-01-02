@@ -834,6 +834,8 @@ export const NAV_ARM = String.raw`(() => {
   ${NAV_WATCH}.count = 0;
 })()`;
 export const NAV_COUNT = "window[Symbol.for('bowser.nav')]?.count ?? 0";
+/** Zeroes the count once every navigation in it has ended. */
+export const navsEnded = (ended: number): string => `((s) => { if (s && s.count <= ${ended}) s.count = 0; })(window[Symbol.for('bowser.nav')])`;
 // The window is invisible but WebKit plays media out loud (#227).
 const MUTE_MEDIA = String.raw`(() => {
   document.querySelectorAll('audio, video').forEach((m) => { m.muted = true; });
