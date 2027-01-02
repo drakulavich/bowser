@@ -805,6 +805,8 @@ export interface FullPage {
   width: number;
   viewHeight: number;
   viewWidth: number;
+  /** The viewport's height without a horizontal scrollbar, which takes room on a Mac with a mouse. */
+  screen: number;
   stillLoading: boolean;
   /** The tallest element that scrolls on its own, if it is at least half the viewport tall. */
   scroller?: string;
@@ -821,10 +823,6 @@ export const FULL_PAGE_START = String.raw`(async () => {
     new Promise((r) => setTimeout(() => r(true), 5000)),
   ]);
   const root = document.documentElement, body = document.body;
-  // On a Mac with a mouse the scrollbars take 15 px of each capture; scrollbar-width loses to a page's own ::-webkit-scrollbar.
-  kept.bars = new CSSStyleSheet();
-  kept.bars.replaceSync('html::-webkit-scrollbar, body::-webkit-scrollbar { display: none !important }');
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, kept.bars];
   // A page that snaps would stop each scroll somewhere else.
   for (const el of [root, body]) if (el && getComputedStyle(el).scrollSnapType !== 'none') restyle(el, { 'scroll-snap-type': 'none' });
   let scroller;
@@ -838,7 +836,7 @@ export const FULL_PAGE_START = String.raw`(async () => {
   const clipped = [root, body].some((el) => el && /hidden|clip/.test(getComputedStyle(el).overflowX));
   const page = document.scrollingElement || root;
   return {
-    height: page.scrollHeight, width: clipped ? innerWidth : page.scrollWidth, viewHeight: innerHeight, viewWidth: innerWidth, stillLoading,
+    height: page.scrollHeight, width: clipped ? innerWidth : page.scrollWidth, viewHeight: innerHeight, viewWidth: innerWidth, screen: Math.min(innerHeight, page.clientHeight), stillLoading,
     ...(scroller ? { scroller: scroller.tagName.toLowerCase() + (scroller.id ? '#' + scroller.id : '') } : {}),
   };
 })()`;
@@ -866,7 +864,6 @@ export const FULL_PAGE_END = String.raw`(() => {
     el.style.cssText = style ?? '';
     if (style === null) el.removeAttribute('style');
   }
-  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== kept.bars);
   for (const img of kept.lazy) img.loading = 'lazy';
   scrollTo({ top: kept.y, left: kept.x, behavior: 'instant' });
   return height;

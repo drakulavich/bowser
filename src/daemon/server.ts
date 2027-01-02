@@ -405,11 +405,11 @@ async function captureFullPage(browser: Browser): Promise<{ png: Uint8Array; sho
   let page: FullPage;
   let png: Uint8Array;
   async function* captures(): AsyncGenerator<PngPart> {
-    for (let y = 0; y < page.height; y += page.viewHeight) {
+    for (let y = 0; y < page.height; y += page.screen) {
       const at = (await browser.evaluate(fullPageScrollScript(y))) as number;
       const capture = Buffer.from(await browser.screenshot(), "base64");
       // The last scroll stops short of y: the capture before it has the rows between.
-      yield { png: capture, from: (y - at) / page.viewHeight, to: Math.min(1, (page.height - at) / page.viewHeight) };
+      yield { png: capture, from: (y - at) / page.viewHeight, to: Math.min(page.screen, page.height - at) / page.viewHeight };
     }
   }
   try {

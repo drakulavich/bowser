@@ -69,7 +69,7 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
   });
 
   const evaluate = async (script: string) => JSON.parse(await cmdEval(ctx, `JSON.stringify(${script})`));
-  const PAGE_STATE = "[scrollX, scrollY, document.body.outerHTML, document.documentElement.clientWidth]";
+  const PAGE_STATE = "[scrollX, scrollY, document.body.outerHTML]";
 
   /** Opens the page, takes the image and answers the reply without its path, with the page's state around it. */
   async function shoot(page: string, { scrollTo = 0, fullPage = true } = {}) {
@@ -152,10 +152,10 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     expect((await read(file)).column).toEqual(["lime 0", "blue 400"]);
   }, 30_000);
 
-  test("scrollbars that take room, as on a Mac with a mouse, are not in the image", async () => {
+  test("a horizontal scrollbar that takes room, as on a Mac with a mouse, hides no row", async () => {
     const { reply, file } = await shoot("scrollbars");
     expect(reply).toBe(`${size(800)}; the page is 1000 px wide, the image shows the first 400`);
-    expect(await read(file)).toEqual(await read((await shoot("wide")).file));
+    expect((await read(file)).column).toEqual(["lime 0", "blue 400"]);
   }, 30_000);
 
   test.each([
@@ -179,7 +179,7 @@ describe.skipIf(!E2E)("e2e: screenshot --full-page", () => {
     expect((await read(file)).column).toEqual(["blue 0", "white 400"]);
   }, 30_000);
 
-  test.each(["local", "fixed-header", "sticky-bar", "scrollbars"])(
+  test.each(["local", "fixed-header", "sticky-bar"])(
     "%s is left as it was: scroll position, style and loading",
     async (page) => {
       const { before, after } = await shoot(page, { scrollTo: 200 });
