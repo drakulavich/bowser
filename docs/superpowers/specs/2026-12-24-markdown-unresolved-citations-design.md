@@ -71,7 +71,7 @@ caller already holds keep working. On a page with several answers that is the la
 
 ### `markdown <url>`
 
-Its browser ends with the command, so a ref would lead nowhere. The line there is `57 citations have no address here: run 'bowser open <url>', then 'bowser markdown'`, and
+Its browser ends with the command, so a ref would lead nowhere. The line there leaves the address out, which a shell may split at `?` or `&`: `57 citations have no address here: open the page with 'bowser open', then run 'bowser markdown'`, and
 the field has the count alone, also on a page that loads with its panel open. In a session with a name the commands in the line carry `-s=<name>`.
 
 ### The second read
@@ -99,7 +99,7 @@ caller repeats the step. With the panel open no click is offered, since it would
 | Labelled popup buttons, no "Sources" button | no line |
 | 2 citations, "Sources" is hidden (`display`, `visibility`, `aria-hidden`, a closed `details`, no size) or disabled | no line, for `markdown <url>` too |
 | 2 citations, one of them hidden in such a way | `1 citation has no address here: …` |
-| `markdown <url>`, 2 citations | `2 citations have no address here: run 'bowser open <url>', then 'bowser markdown'` |
+| `markdown <url>`, 2 citations | `2 citations have no address here: open the page with 'bowser open', then run 'bowser markdown'` |
 | A closed sign-in `dialog[data-bottom-sheet]` with links | none of its links is printed |
 | 2 citations, the open panel lists 3 links | the 3 links after the page's text, then `2 citations have no address in the text; the open panel's 3 links are at its end. …` |
 | 2 citations, the open panel holds one citation's link | that link, then `… the open panel's 1 link is at its end. …`; no `click` in the line |

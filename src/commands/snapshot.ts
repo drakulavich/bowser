@@ -100,7 +100,7 @@ async function markdownOfUrl(ctx: CommandContext, url: string, opts: MarkdownOpt
       settled = next.markdown !== "" && next.markdown === page.markdown;
       page = next;
     }
-    return replyMarkdown(ctx, c, page, opts, undefined, url);
+    return replyMarkdown(ctx, c, page, opts, undefined, true);
   });
 }
 
@@ -124,26 +124,26 @@ interface MarkdownPage {
   citations?: { count: number; panelLinks?: number };
 }
 
-/** The line that ends the reply on such a page, and the same in --json. `url` is the page read without a session: its refs are gone with its browser. */
+/** The line that ends the reply on such a page, and the same in --json. `oneOff` is a page read without a session: its refs are gone with its browser. */
 async function unresolvedCitations(
   ctx: CommandContext,
   c: DaemonConnection,
   { citations }: MarkdownPage,
-  url?: string,
+  oneOff: boolean,
 ): Promise<{ line: string; json: Record<string, unknown> } | undefined> {
   if (!citations) return undefined;
   const { count, panelLinks } = citations;
   const bowser = ctx.session === "default" ? "bowser" : `bowser -s=${ctx.session}`;
   const none = count === 1 ? "1 citation has no address" : `${count} citations have no address`;
   const answer = (line: string, rest: Record<string, unknown>) => ({ line: `${none} ${line}`, json: { unresolvedCitations: { count, ...rest } } });
-  if (url === undefined && panelLinks !== undefined) {
+  if (!oneOff && panelLinks !== undefined) {
     const links = panelLinks === 1 ? "1 link is" : `${panelLinks} links are`;
     return answer(`in the text; the open panel's ${links} at its end. '${bowser} press Escape' closes the panel`, { panelLinks });
   }
   const snap = await readSnapshot(c);
   const ref = find(snap.tree, { role: "button", name: "Sources", exact: true }).findLast((n) => n.ref && !n.disabled)?.ref;
   if (ref === undefined) return undefined;
-  if (url !== undefined) return answer(`here: run 'bowser open ${url}', then 'bowser markdown'`, {});
+  if (oneOff) return answer(`here: open the page with 'bowser open', then run 'bowser markdown'`, {});
   await saveSnapshot(ctx.session, snap);
   return answer(`here: run '${bowser} click ${ref}', then '${bowser} markdown' again`, { ref });
 }
@@ -160,10 +160,10 @@ async function replyMarkdown(
   page: MarkdownPage,
   opts: MarkdownOptions,
   ref?: string,
-  opened?: string,
+  oneOff = false,
 ): Promise<string> {
   const { markdown, source, url, title } = page;
-  const missing = await unresolvedCitations(ctx, c, page, opened);
+  const missing = await unresolvedCitations(ctx, c, page, oneOff);
   const ending = missing ? `\n${missing.line}` : "";
   const empty = `markdown: ${ref === undefined ? "the page" : `ref '${ref}'`} has no text (${JSON.stringify(title)}, ${url})`;
   if (opts.filename) {
