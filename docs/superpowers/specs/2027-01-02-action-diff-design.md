@@ -37,16 +37,17 @@ snapshot an agent takes today. Two runs gave the same sizes.
 $ bowser click e174 --diff
 clicked e174 (button "Code")
 ### Changed so far
-- button "Code" [ref=e174] [cursor=pointer]:
+- - button "Code" [ref=e174] [cursor=pointer]:
 + - button "Code" [expanded] [ref=e174] [cursor=pointer]:
 +   - generic [ref=e2182]:
 …
 ```
 
 1. The command snapshots the page, acts, and snapshots it again, all in its one connection, so no other command lands between. The second
-   snapshot's refs are saved as the session's, as `snapshot` saves them: a printed ref works in the next `click`.
+   snapshot's refs are saved as the session's, as `snapshot` saves them: a printed ref works in the next `click`. The first is saved nowhere: the
+   action still looks up the ref and the document the session had before the command, so a ref of an earlier page is refused as today.
 2. Both trees are rendered as `snapshot` renders them, and compared as sets of lines, each counted as often as it occurs, without
-   `[active]` and `[covered]`. First the lines that are gone, `- `, without indentation; then the new ones, `+ `, with it. A ref is on one line only,
+   `[active]` and `[covered]`. First the lines that are gone, each after `- `, without indentation but with their own dash; then the new ones, after `+ `, with both. A ref is on one line only,
    so no order has to be matched. A list whose items only changed places is not reported.
 3. The heading says "so far", since bowser cannot wait for requests on WebKit. It is the same whether the change is complete or not: the
    command cannot tell.
@@ -58,6 +59,8 @@ clicked e174 (button "Code")
 | nothing changed | `nothing changed yet; for text that comes later: bowser wait-for --text <text>` | `"changed":{"removed":[],"added":[]}` |
 | another document loaded | `a new page: <url>; run 'bowser snapshot'` | `"newPage":true` |
 | the action failed | the error, as today | as today |
+
+The fields of today's `--json` stay; `changed` or `newPage` is added to them.
 
 A dialog's `### Modal state` stays where it is, before the heading.
 
