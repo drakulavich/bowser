@@ -2901,12 +2901,24 @@ describe("markdown names citations with no address (#345)", () => {
   const button = (id: string, name: string) => ({ id, role: "button", name, tag: "button" });
   const page = (
     citations: { count: number; panelLinks?: number },
-    refs = [button("e9", "Sources"), button("e12", "Sources"), button("e13", "Sources of error"), { ...button("e14", "Sources"), role: "heading", tag: "h2" }],
+    refs: (ReturnType<typeof button> & { disabled?: true })[] = [
+      button("e9", "Sources"),
+      button("e12", "Sources"),
+      button("e13", "Sources of error"),
+      { ...button("e14", "Sources"), role: "heading", tag: "h2" },
+      { ...button("e15", "Sources"), disabled: true },
+    ],
   ) =>
     fakeClient({
       evaluate: (script) =>
         script === SNAPSHOT_SCRIPT
-          ? { url: "https://c/s/1", title: "C", tree: [], refs, doc: "d" }
+          ? {
+              url: "https://c/s/1",
+              title: "C",
+              tree: [{ role: "main", name: "", children: refs.map(({ id, tag: _, ...node }) => ({ ...node, ref: id, children: [] })) }],
+              refs: refs.map(({ disabled: _, ...ref }) => ref),
+              doc: "d",
+            }
           : { markdown: "Text", source: "converted", url: "https://c/s/1", title: "C", citations },
     });
   const inSession = (c: ReturnType<typeof fakeClient>, over: Partial<CommandContext> = {}) => ({
@@ -2950,6 +2962,14 @@ describe("markdown names citations with no address (#345)", () => {
       `wrote ${filename}\n2 citations have no address here: run 'bowser click e12', then 'bowser markdown' again`,
     );
     expect(await Bun.file(filename).text()).toBe("Text\n");
+    expect(JSON.parse(await cmdMarkdown(inSession(page({ count: 2 }), { json: true }), undefined, { filename }))).toEqual({
+      ok: true,
+      filename,
+      source: "converted",
+      url: "https://c/s/1",
+      title: "C",
+      unresolvedCitations: { count: 2, ref: "e12" },
+    });
   });
 
   test("no 'Sources' ref in the snapshot, no line, and the session keeps its refs", async () => {
@@ -2958,10 +2978,13 @@ describe("markdown names citations with no address (#345)", () => {
   });
 
   test("a URL read without a session says to open it: a ref would be gone with its browser", async () => {
-    const c = page({ count: 2 });
-    expect(await cmdMarkdown(inSession(c), "https://c/s/1")).toBe(
-      "Text\n\n2 citations have no address here: run 'bowser open https://c/s/1', then 'bowser markdown'",
-    );
+    for (const citations of [{ count: 2 }, { count: 2, panelLinks: 3 }]) {
+      expect(await cmdMarkdown(inSession(page(citations)), "https://c/s/1")).toBe(
+        "Text\n\n2 citations have no address here: run 'bowser open https://c/s/1', then 'bowser markdown'",
+      );
+      const json = JSON.parse(await cmdMarkdown(inSession(page(citations), { json: true }), "https://c/s/1"));
+      expect(json.unresolvedCitations).toEqual({ count: 2 });
+    }
   });
 });
 

@@ -20,6 +20,7 @@ import {
   type CommandContext,
   type Command,
 } from "./context.ts";
+import { find } from "./locator.ts";
 import { assertNavigated, normalizeUrl } from "./navigation.ts";
 import { opTimeoutMs } from "../budget.ts";
 import { UserError } from "../errors.ts";
@@ -135,12 +136,12 @@ async function unresolvedCitations(
   const bowser = ctx.session === "default" ? "bowser" : `bowser -s=${ctx.session}`;
   const none = count === 1 ? "1 citation has no address" : `${count} citations have no address`;
   const answer = (line: string, rest: Record<string, unknown>) => ({ line: `${none} ${line}`, json: { unresolvedCitations: { count, ...rest } } });
-  if (panelLinks !== undefined) {
+  if (url === undefined && panelLinks !== undefined) {
     const links = panelLinks === 1 ? "1 link is" : `${panelLinks} links are`;
     return answer(`in the text; the open panel's ${links} at its end. '${bowser} press Escape' closes the panel`, { panelLinks });
   }
   const snap = await readSnapshot(c);
-  const ref = snap.refs.findLast((r) => r.role === "button" && r.name === "Sources")?.id;
+  const ref = find(snap.tree, { role: "button", name: "Sources", exact: true }).findLast((n) => n.ref && !n.disabled)?.ref;
   if (ref === undefined) return undefined;
   if (url !== undefined) return answer(`here: run 'bowser open ${url}', then 'bowser markdown'`, {});
   await saveSnapshot(ctx.session, snap);

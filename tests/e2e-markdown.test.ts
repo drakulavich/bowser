@@ -163,6 +163,7 @@ runOrSkip("e2e: markdown", () => {
           const cites = /<button[^>]*aria-label[^]*?<\/button>/g;
           if (path === "/citations/none") return html(page.replace(cites, ""));
           if (path === "/citations/no-list") return html(page.replace(">Sources</button>", ">Share</button>"));
+          if (path === "/citations/disabled-list") return html(page.replace(/<button ([^>]*>Sources<)/, "<button disabled $1"));
           const hidden = HIDINGS[path.replace(/^\/citations\/(list|one)-/, "")];
           if (hidden) {
             const button = path.startsWith("/citations/list-") ? /<button [^>]*>Sources<\/button>/ : /<button[^>]*aria-label[^]*?<\/button>/;
@@ -216,12 +217,15 @@ runOrSkip("e2e: markdown", () => {
       expect(await cmdMarkdown(ctx)).toMatch(offer);
     });
 
-    test.each(["none", "no-list", ...Object.keys(HIDINGS).map((how) => `list-${how}`)])("no line with %s, in a session and for a URL", async (page) => {
-      const url = `${base}/citations/${page}`;
-      await cmdOpen(ctx, url);
-      expect(await cmdMarkdown(ctx)).toBe(TEXT);
-      expect(await cmdMarkdown({ session: "default", json: false }, url)).toBe(TEXT);
-    });
+    test.each(["none", "no-list", "disabled-list", ...Object.keys(HIDINGS).map((how) => `list-${how}`)])(
+      "no line with %s, in a session and for a URL",
+      async (page) => {
+        const url = `${base}/citations/${page}`;
+        await cmdOpen(ctx, url);
+        expect(await cmdMarkdown(ctx)).toBe(TEXT);
+        expect(await cmdMarkdown({ session: "default", json: false }, url)).toBe(TEXT);
+      },
+    );
 
     test.each(Object.keys(HIDINGS))("a citation hidden by %s is not counted", async (how) => {
       await cmdOpen(ctx, `${base}/citations/one-${how}`);

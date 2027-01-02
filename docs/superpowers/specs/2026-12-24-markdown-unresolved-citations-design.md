@@ -66,13 +66,13 @@ whether there is one, in a session and for `markdown <url>` alike: the page scri
 ### Where the ref comes from
 
 When there are citations and the panel is closed, `cmdMarkdown` evaluates `SNAPSHOT_SCRIPT`
-and takes the last `button` named exactly "Sources". With no such ref (the button is hidden, or gone by then) there is no line and no field, and nothing is saved; else its refs are saved as `snapshot` saves them. Refs stay with their elements, so the ones the
-caller already holds keep working. On a page with several answers that is the last answer's list; the others are not offered. The cost is one more evaluation (20 to 70 ms on a large page), on pages with a labelled popup button in `main`. Nothing new is stored.
+and takes the last `button` named exactly "Sources". With no such ref (the button is hidden, disabled, or gone by then) there is no line and no field, and nothing is saved; else its refs are saved as `snapshot` saves them. Refs stay with their elements, so the ones the
+caller already holds keep working. On a page with several answers that is the last answer's list; the others are not offered. The cost is one more evaluation (20 to 70 ms on a large page), on every page with a labelled popup button in `main`, one without "Sources" included. Nothing new is stored.
 
 ### `markdown <url>`
 
 Its browser ends with the command, so a ref would lead nowhere. The line there is `57 citations have no address here: run 'bowser open <url>', then 'bowser markdown'`, and
-the field has the count alone. In a session with a name the commands in the line carry `-s=<name>`.
+the field has the count alone, also on a page that loads with its panel open. In a session with a name the commands in the line carry `-s=<name>`.
 
 ### The second read
 
@@ -97,7 +97,7 @@ caller repeats the step. With the panel open no click is offered, since it would
 | 1 citation | `1 citation has no address here: …` |
 | Follow-up suggestions in an `li` and "Sources", no citations | no line |
 | Labelled popup buttons, no "Sources" button | no line |
-| 2 citations, "Sources" is hidden (`display`, `visibility`, `aria-hidden`, a closed `details`, no size) | no line, for `markdown <url>` too |
+| 2 citations, "Sources" is hidden (`display`, `visibility`, `aria-hidden`, a closed `details`, no size) or disabled | no line, for `markdown <url>` too |
 | 2 citations, one of them hidden in such a way | `1 citation has no address here: …` |
 | `markdown <url>`, 2 citations | `2 citations have no address here: run 'bowser open <url>', then 'bowser markdown'` |
 | A closed sign-in `dialog[data-bottom-sheet]` with links | none of its links is printed |

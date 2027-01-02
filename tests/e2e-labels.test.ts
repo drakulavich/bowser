@@ -27,7 +27,7 @@ runOrSkip("e2e: names from labels", () => {
   beforeAll(async () => {
     view = new Bun.WebView({ backend: "webkit", width: 800, height: 600 });
     await view.navigate("data:text/html," + encodeURIComponent(PAGE));
-  }, 30_000);
+  });
   afterAll(() => view.close());
 
   test("for=, wrapping, several, and hidden labels name their control", async () => {
