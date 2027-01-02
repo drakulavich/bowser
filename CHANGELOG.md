@@ -5,6 +5,12 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`goto` and `open` of a download, a directory or an empty answer (204) fail at once.** WebKit opens no page
+  for them, and the command waited out its 30 s budget, as did the next one. Now it exits 2 in about 0.1 s,
+  says why, and the page open before stays usable. (#368)
+
 ## [0.16.0] — 2026-12-28
 
 ### Added

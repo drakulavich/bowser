@@ -22,8 +22,8 @@ import {
   hoverRead,
   hoverScript,
   LOAD_STATE,
-  MUTE_MEDIA,
   MOVED_PAGE,
+  ON_LANDING,
   NAV_ARM,
   NAV_COUNT,
   NAV_DESTINATION,
@@ -902,7 +902,7 @@ const onClock = (v: ViewLike, timing: NavTiming, clock: Clock) => wrapView(v, ti
 const slow = { graceMs: 1_000, settleMs: 2_000 };
 
 /** The calls without the mute script each landing runs. */
-const withoutMute = (calls: Calls): Calls => calls.filter(([n, a]) => !(n === "evaluate" && a[0] === MUTE_MEDIA));
+const withoutMute = (calls: Calls): Calls => calls.filter(([n, a]) => !(n === "evaluate" && a[0] === ON_LANDING));
 /** The calls an action made, without the watch's own page reads. */
 const own = (calls: Calls): Calls => withoutMute(calls).filter(([n, a]) => !(n === "evaluate" && (a[0] === NAV_ARM || a[0] === NAV_COUNT || a[0] === DOC_ID)));
 
@@ -914,8 +914,8 @@ describe("wrapView mute (#227)", () => {
     v.land("https://x/b");
     await Bun.sleep(0);
     expect(v.calls).toEqual([
-      ["evaluate", [MUTE_MEDIA]],
-      ["evaluate", [MUTE_MEDIA]],
+      ["evaluate", [ON_LANDING]],
+      ["evaluate", [ON_LANDING]],
     ]);
   });
 });
@@ -1828,6 +1828,91 @@ describe("navigate while the page navigates itself (ET-13)", () => {
     expect((await outcome(v, clock)).error).toBe(LEFT);
   });
 
+  /** As on WebKit (Bun 1.5.0): a 204, a download or a directory ends with this failure, and nothing lands after it. */
+  const noPage = (left: unknown) => {
+    const v = bouncing(async (v) => {
+      v.onNavigationFailed?.(new Error("Frame load interrupted"));
+      throw new Error("Frame load interrupted");
+    });
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => (expr === DOC_ID ? "d" : expr === MOVED_PAGE ? left : answer(expr));
+    return v;
+  };
+
+  test("an address that opens no page fails it at once (#368)", async () => {
+    const clock = manualClock();
+    expect(await outcome(noPage(["d", 0]), clock)).toEqual({
+      at: fast.graceMs,
+      error: "navigate: https://x/form opens no page: it is a download, a directory, empty (204) or for another app; the page open before is still there",
+    });
+  });
+
+  for (const [what, left] of [
+    ["the page left started a navigation", ["d", 1]],
+    ["another document is there", ["other", 0]],
+  ] as const) {
+    test(`the same failure while ${what} waits for the landing that replaced it (#368)`, async () => {
+      const clock = manualClock();
+      const v = noPage(left);
+      clock.setTimeout(() => v.land(BOUNCED), 50);
+      expect(await outcome(v, clock)).toEqual({ at: 50, error: LEFT });
+    });
+  }
+
+  test("the same failure followed at once by a landing the page did not count waits for it (#368)", async () => {
+    const clock = manualClock();
+    const v = noPage(["d", 0]);
+    clock.setTimeout(() => v.land(BOUNCED), 5);
+    expect((await outcome(v, clock)).error).toBe(LEFT);
+  });
+
+  test("only what ended since the page landed, without an earlier goto that opened no page, is set against its count (#368)", async () => {
+    const clock = manualClock();
+    const left: [string, number] = ["d", 0];
+    const v = noPage(left);
+    const b = onClock(v, fast, clock);
+    v.land("https://x/start");
+    const first = b.navigate(FORM);
+    await clock.settledAt(first);
+    await expect(first).rejects.toThrow("opens no page");
+    left[1] = 1;
+    const second = b.navigate(FORM);
+    clock.setTimeout(() => v.land(BOUNCED), 50);
+    await clock.settledAt(second);
+    await expect(second).rejects.toThrow(LEFT);
+  });
+
+  test("the late -999 of a goto the page replaced is not set against the page's count (#368)", async () => {
+    const clock = manualClock();
+    const left: [string, number] = ["d", 0];
+    const v = noPage(left);
+    const fails = v.navigate;
+    v.navigate = async () => v.land(BOUNCED);
+    const b = onClock(v, fast, clock);
+    const answer = v.evaluate;
+    v.evaluate = async (expr) => (expr === LANDED_PAGE ? [BOUNCED, "https://x/jsbounce?n=4", "left"] : answer(expr));
+    const first = b.navigate(FORM);
+    await clock.settledAt(first);
+    await expect(first).rejects.toThrow(LEFT);
+    v.onNavigationFailed?.(new Error(CANCELLED));
+    left[1] = 1;
+    v.navigate = fails;
+    const second = b.navigate(FORM);
+    clock.setTimeout(() => v.land(BOUNCED), 50);
+    await clock.settledAt(second);
+    await expect(second).rejects.toThrow(LEFT);
+  });
+
+  test("a download the page started before does not hide that the address opens no page (#368)", async () => {
+    const clock = manualClock();
+    const v = noPage(["d", 1]);
+    const b = onClock(v, fast, clock);
+    v.onNavigationFailed?.(new Error("Frame load interrupted"));
+    const p = b.navigate(FORM);
+    await clock.settledAt(p);
+    await expect(p).rejects.toThrow("opens no page");
+  });
+
   test("a server redirect from a fresh view lands elsewhere with no referrer, and succeeds", async () => {
     const clock = manualClock();
     const v = bouncing(async (v, page) => landOn(v, page, FORM, ""));
@@ -2652,7 +2737,7 @@ describe("navigate caps its wait for load (ET-52)", () => {
     const muted: number[] = [];
     const { v } = hangingLoad(clock, {
       read: (expr) => {
-        if (expr === MUTE_MEDIA) muted.push(clock.now());
+        if (expr === ON_LANDING) muted.push(clock.now());
         return undefined;
       },
     });

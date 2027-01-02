@@ -148,6 +148,8 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
           return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode("<!doctype html><title>Half</title><h1>Above</h1>")) }), {
             headers: { "content-type": "text/html; charset=utf-8" },
           });
+        if (path === "/204") return new Response(null, { status: 204 });
+        if (path === "/zip") return new Response("PK", { headers: { "content-type": "application/zip" } });
         if (path === "/r302") return Response.redirect(`${base}/form`, 302);
         if (path === "/jsbounce")
           return new Response(bouncePage(Number(new URL(req.url).searchParams.get("n") ?? 0)), {
@@ -309,6 +311,24 @@ runOrSkip("e2e: a session never hangs, never reports a page it has not reached",
       expect(close.ms).toBeLessThan(5000);
     },
     openTimeout(1000, 45_000),
+  );
+
+  test(
+    "a goto to an address that opens no page fails at once, and the next command runs on the page left (#368)",
+    async () => {
+      const ctx = await openWith("nopage", 8000);
+      for (const url of [`${base}/204`, `${base}/zip`, `file://${tmp}/`]) {
+        const goto = await timed(() => cmdGoto(ctx, url));
+        expect(goto.error).toBe(
+          `navigate: ${url} opens no page: it is a download, a directory, empty (204) or for another app; the page open before is still there`,
+        );
+        expect(goto.ms).toBeLessThan(2000);
+        const next = await timed(async () => expect(await cmdEval(ctx, "location.href")).toBe(`${base}/`));
+        expect(next.error).toBeUndefined();
+        expect(next.ms).toBeLessThan(1000);
+      }
+    },
+    openTimeout(8000, 15_000),
   );
 
   test(

@@ -813,9 +813,7 @@ export const NO_OP = "0";
 // or broken API leaves the count at 0, which reads as "no navigation".
 // It also removes a click guard an earlier click left (#289): the guard would
 // cancel this action's trusted click, and a late arm is ahead of this in wrapView's queue.
-export const NAV_ARM = String.raw`(() => {
-  window[Symbol.for('bowser.click-guard')]?.stop();
-  delete window[Symbol.for('bowser.click-guard')];
+const NAV_WATCH = String.raw`(() => {
   const KEY = Symbol.for('bowser.nav');
   let s = window[KEY];
   if (!s) {
@@ -828,15 +826,22 @@ export const NAV_ARM = String.raw`(() => {
       }
     } catch {}
   }
-  s.count = 0;
+  return s;
+})()`;
+export const NAV_ARM = String.raw`(() => {
+  window[Symbol.for('bowser.click-guard')]?.stop();
+  delete window[Symbol.for('bowser.click-guard')];
+  ${NAV_WATCH}.count = 0;
 })()`;
 export const NAV_COUNT = "window[Symbol.for('bowser.nav')]?.count ?? 0";
 // The window is invisible but WebKit plays media out loud (#227).
-export const MUTE_MEDIA = String.raw`(() => {
+const MUTE_MEDIA = String.raw`(() => {
   document.querySelectorAll('audio, video').forEach((m) => { m.muted = true; });
   document.addEventListener('play', (e) => { if (e.target instanceof HTMLMediaElement) e.target.muted = true; }, true);
   document.addEventListener('volumechange', (e) => { if (e.target instanceof HTMLMediaElement && !e.target.muted) e.target.muted = true; }, true);
 })()`;
+/** Counts the page's navigations from its landing on: one started before a goto can be what fails it (#368). */
+export const ON_LANDING = `${NAV_WATCH}, ${MUTE_MEDIA}`;
 /** An id the first read stores on the document, so a new document has a new one, even at the same URL (ET-52).
  *  Not performance.timeOrigin: one document's moved by 1 ms between reads in CI run 40854804772. */
 /** A document the page made non-extensible keeps no id: it reads "sealed", the same on every read (#248). */
