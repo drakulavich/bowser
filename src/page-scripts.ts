@@ -821,7 +821,7 @@ const NAV_WATCH = String.raw`(() => {
     try {
       const api = window.navigation;
       if (api && typeof api.addEventListener === 'function') {
-        api.addEventListener('navigate', (e) => { if (!e.destination.sameDocument) { s.count++; s.url = e.destination.url; } });
+        api.addEventListener('navigate', (e) => { if (!e.destination.sameDocument) { s.count++; s.url = e.destination.url; } }, true);
         s.count = 0;
         // The back-forward cache restores the window, count included.
         window.addEventListener('pagehide', () => { s.count = 0; });

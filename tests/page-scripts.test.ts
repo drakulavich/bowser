@@ -159,6 +159,17 @@ describe("the script each landing runs (#227, #368)", () => {
   };
   const leave = () => Object.assign(new Event("navigate"), { destination: { sameDocument: false, url: "https://x/b" } });
 
+  test("counts a navigation the page's own earlier listener hides from the rest, until an action arms the count anew", () => {
+    const navigation = new EventTarget();
+    navigation.addEventListener("navigate", (e) => e.stopImmediatePropagation());
+    const { run } = land(navigation);
+    run(ON_LANDING);
+    navigation.dispatchEvent(leave());
+    expect(run(MOVED_PAGE)[1]).toBe(1);
+    run(NAV_ARM);
+    expect(run(MOVED_PAGE)[1]).toBe(0);
+  });
+
   test("mutes the page's media and counts a navigation no action armed for", () => {
     const navigation = new EventTarget();
     const { media, run } = land(navigation);
